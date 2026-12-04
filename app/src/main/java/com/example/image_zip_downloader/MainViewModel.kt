@@ -1,29 +1,37 @@
 package com.example.image_zip_downloader
 
-import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.image_zip_downloader.model.Job
 import com.example.image_zip_downloader.model.JobStatusResponse
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val jobRepository = JobRepository(application)
-    private val userPrefs = UserPreferences(application)
-    private val apiService = TranslatorApiService(
-        fingerprint = userPrefs.getOrCreateFingerprint(),
-        clientUuid = userPrefs.getOrCreateClientUuid()
-    )
-    private val notificationHelper = NotificationHelper(application)
+/**
+ * Workflow orchestration. All I/O goes through injected dependencies so UI tests can
+ * run the real ViewModel and screens against fakes; the app uses [Factory].
+ */
+class MainViewModel(
+    private val apiService: TranslatorApi,
+    private val fileStore: FileStore,
+    private val notificationHelper: TranslationNotifier,
+    private val userPrefs: UserPreferences,
+    private val jobRepository: JobRepository,
+    private val cacheDir: File,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val pollIntervalMs: Long = POLL_INTERVAL_MS
+) : ViewModel() {
 
     var email by mutableStateOf("")
     var password by mutableStateOf("")
@@ -116,8 +124,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isLoadingFolders = true
             folderError = null
             try {
-                subfolders = withContext(Dispatchers.IO) {
-                    FileOperations.listSubfolders(getApplication(), treeUri)
+                subfolders = withContext(ioDispatcher) {
+                    fileStore.listSubfolders(treeUri)
                 }
             } catch (e: Exception) {
                 // Usually the persisted permission was revoked or the folder was removed
@@ -137,7 +145,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSubfolder(entry: FileOperations.FolderEntry) {
         val treeUri = parentFolderUri ?: return
-        setSourceFolder(FileOperations.childFolderUri(treeUri, entry.documentId), entry.name)
+        setSourceFolder(fileStore.childFolderUri(treeUri, entry.documentId), entry.name)
         showFolderPicker = false
     }
 
@@ -149,8 +157,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isLoadingViewer = true
             try {
-                viewerImages = withContext(Dispatchers.IO) {
-                    FileOperations.listImages(getApplication(), Uri.parse(job.outputPath))
+                viewerImages = withContext(ioDispatcher) {
+                    fileStore.listImages(Uri.parse(job.outputPath))
                 }
             } catch (e: Exception) {
                 // Usually the output folder was moved/deleted or its permission revoked
@@ -180,7 +188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val currentEmail = email
                 val currentPassword = password
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     apiService.login(currentEmail, currentPassword)
                 }
                 isLoggedIn = true
@@ -206,18 +214,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 // Step 1: Zip
                 currentStatus = "Zipping images..."
-                val zipFile = withContext(Dispatchers.IO) {
+                val zipFile = withContext(ioDispatcher) {
                     val limit = fileCountLimit.toIntOrNull()
-                    FileOperations.zipFolder(getApplication(), folderUri, limit)
+                    fileStore.zipFolder(folderUri, limit)
                 }
 
                 // Step 2: Pick the default translation model for this account's tier
                 currentStatus = "Preparing..."
-                val translationModel = withContext(Dispatchers.IO) { resolveTranslationModel() }
+                val translationModel = withContext(ioDispatcher) { resolveTranslationModel() }
 
                 // Step 3: Upload (init -> chunks -> complete)
                 currentStatus = "Uploading..."
-                val uploadResponse = withContext(Dispatchers.IO) {
+                val uploadResponse = withContext(ioDispatcher) {
                     apiService.upload(zipFile, TARGET_LANG, translationModel) { sent, total ->
                         val percent = if (total > 0) sent * 100 / total else 0
                         currentStatus = "Uploading ($percent%)..."
@@ -230,8 +238,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 while (!statusResponse.isFinished) {
                     currentStatus = "Translating (${statusResponse.translatedImageCount}/${statusResponse.totalImageCount})..."
                     notificationHelper.showProgress(statusResponse.translatedImageCount, statusResponse.totalImageCount, selectedFolderName)
-                    delay(POLL_INTERVAL_MS)
-                    statusResponse = withContext(Dispatchers.IO) { apiService.getStatus(jobId) }
+                    delay(pollIntervalMs)
+                    statusResponse = withContext(ioDispatcher) { apiService.getStatus(jobId) }
                 }
                 if (statusResponse.status == JobStatusResponse.STATUS_ERROR) {
                     throw IllegalStateException("Server reported an error for job $jobId")
@@ -240,22 +248,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Step 5: Download right away (results expire about 1 hour after completion)
                 currentStatus = "Downloading result..."
-                val downloadedZip = withContext(Dispatchers.IO) {
-                    val file = File(getApplication<Application>().cacheDir, "result_$jobId.zip")
+                val downloadedZip = withContext(ioDispatcher) {
+                    val file = File(cacheDir, "result_$jobId.zip")
                     apiService.download(jobId, file)
                     file
                 }
 
                 // Step 6: Extract
                 currentStatus = "Extracting..."
-                val outputPath = withContext(Dispatchers.IO) {
-                    FileOperations.extractZipToUri(getApplication(), downloadedZip, outUri, selectedFolderName)
+                val outputPath = withContext(ioDispatcher) {
+                    fileStore.extractZipToUri(downloadedZip, outUri, selectedFolderName)
                 }
 
                 // Step 7: Cleanup
-                withContext(Dispatchers.IO) {
-                    FileOperations.deleteFile(downloadedZip)
-                    FileOperations.deleteFile(zipFile)
+                withContext(ioDispatcher) {
+                    fileStore.deleteFile(downloadedZip)
+                    fileStore.deleteFile(zipFile)
                 }
 
                 // Save job
@@ -292,6 +300,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.getOrNull()?.ifBlank { null } ?: FALLBACK_MODEL
 
     companion object {
+        /** Builds the ViewModel with the real network, SAF storage and notifications. */
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
+                val prefs = UserPreferences(app)
+                MainViewModel(
+                    apiService = TranslatorApiService(
+                        fingerprint = prefs.getOrCreateFingerprint(),
+                        clientUuid = prefs.getOrCreateClientUuid()
+                    ),
+                    fileStore = SafFileStore(app),
+                    notificationHelper = NotificationHelper(app),
+                    userPrefs = prefs,
+                    jobRepository = JobRepository(app),
+                    cacheDir = app.cacheDir
+                )
+            }
+        }
+
         private const val TARGET_LANG = "ko"
         private const val FALLBACK_MODEL = "gpt6-luna"
         private const val POLL_INTERVAL_MS = 3000L

@@ -55,7 +55,8 @@ app/src/main/java/com/example/image_zip_downloader/
 ├── FolderPickerScreen.kt    # In-app subfolder picker (sort, search, translated marks)
 ├── ImageViewerScreen.kt     # In-app result viewer (RTL pager, tap left = next)
 ├── NaturalOrderComparator.kt # File/folder name order shared by picker and viewer
-├── MainViewModel.kt         # Workflow orchestration
+├── MainViewModel.kt         # Workflow orchestration (dependencies injected; app uses MainViewModel.Factory)
+├── Dependencies.kt          # TranslatorApi / FileStore / TranslationNotifier interfaces + SafFileStore
 ├── TranslatorApiService.kt  # HTTP client (cookies, refresh, chunked upload)
 ├── FileOperations.kt        # SAF zip/unzip
 ├── JobRepository.kt         # Completed job history (SharedPreferences)
@@ -97,10 +98,15 @@ app/src/main/java/com/example/image_zip_downloader/
 
 Each run uses 2 images of the account's upload quota.
 
-`FolderPickerScreenTest` and `ImageViewerScreenTest` (instrumented, no network) check UI behavior with fake data. The screens are stateless (state + callbacks); the `*Route` composables wire them to `MainViewModel`. To run only these tests without using quota:
+UI tests (instrumented, no network, no quota):
+
+- `FolderPickerScreenTest`, `ImageViewerScreenTest`: the screens are stateless (state + callbacks), and the `*Route` composables wire them to `MainViewModel`
+- `MainScreenTest`: the real `MainScreen` + `MainViewModel` with fakes from `androidTest/.../Fakes.kt` (login, picker, translation run, job history, viewer). It uses separate SharedPreferences files (`test_user_prefs`, `test_jobs`)
+
+To run them without the E2E test:
 
 ```bash
-./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.example.image_zip_downloader.FolderPickerScreenTest,com.example.image_zip_downloader.ImageViewerScreenTest"
+./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.example.image_zip_downloader.MainScreenTest,com.example.image_zip_downloader.FolderPickerScreenTest,com.example.image_zip_downloader.ImageViewerScreenTest"
 ```
 
 JVM unit tests (`./gradlew :app:testDebugUnitTest`) cover the file-name order.

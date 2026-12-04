@@ -1,0 +1,67 @@
+package com.example.image_zip_downloader
+
+import android.content.Context
+import android.net.Uri
+import com.example.image_zip_downloader.model.CurrentUserResponse
+import com.example.image_zip_downloader.model.JobStatusResponse
+import com.example.image_zip_downloader.model.LoginResponse
+import com.example.image_zip_downloader.model.TranslationModelsResponse
+import java.io.File
+
+/*
+ * Seams between MainViewModel and the outside world (network, storage, notifications),
+ * so UI tests can drive the real ViewModel and screens with fakes.
+ */
+
+/** Translator backend. Implemented by [TranslatorApiService]. */
+interface TranslatorApi {
+    fun login(email: String, password: String): LoginResponse
+    fun getCurrentUser(): CurrentUserResponse
+    fun getUploadModels(): TranslationModelsResponse
+    fun upload(
+        zipFile: File,
+        targetLangCode: String,
+        translationModel: String,
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
+    ): JobStatusResponse
+    fun getStatus(jobId: String): JobStatusResponse
+    fun download(jobId: String, dest: File)
+}
+
+/** Folder and file access through SAF URIs. Implemented by [SafFileStore]. */
+interface FileStore {
+    fun zipFolder(folderUri: Uri, maxFiles: Int?): File
+    fun extractZipToUri(zipFile: File, outputDirUri: Uri, folderName: String): String
+    fun listSubfolders(treeUri: Uri): List<FileOperations.FolderEntry>
+    fun listImages(folderUri: Uri): List<Uri>
+    fun childFolderUri(treeUri: Uri, documentId: String): Uri
+    fun deleteFile(file: File)
+}
+
+/** Progress/completion alerts. Implemented by [NotificationHelper]. */
+interface TranslationNotifier {
+    fun showProgress(current: Int, total: Int, folderName: String)
+    fun showCompletion(folderName: String)
+    fun cancel()
+}
+
+class SafFileStore(context: Context) : FileStore {
+    private val appContext = context.applicationContext
+
+    override fun zipFolder(folderUri: Uri, maxFiles: Int?): File =
+        FileOperations.zipFolder(appContext, folderUri, maxFiles)
+
+    override fun extractZipToUri(zipFile: File, outputDirUri: Uri, folderName: String): String =
+        FileOperations.extractZipToUri(appContext, zipFile, outputDirUri, folderName)
+
+    override fun listSubfolders(treeUri: Uri): List<FileOperations.FolderEntry> =
+        FileOperations.listSubfolders(appContext, treeUri)
+
+    override fun listImages(folderUri: Uri): List<Uri> =
+        FileOperations.listImages(appContext, folderUri)
+
+    override fun childFolderUri(treeUri: Uri, documentId: String): Uri =
+        FileOperations.childFolderUri(treeUri, documentId)
+
+    override fun deleteFile(file: File) = FileOperations.deleteFile(file)
+}

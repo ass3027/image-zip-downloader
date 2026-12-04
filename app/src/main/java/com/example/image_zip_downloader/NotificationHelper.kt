@@ -6,7 +6,7 @@ import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
 
-class NotificationHelper(context: Context) {
+class NotificationHelper(context: Context) : TranslationNotifier {
 
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -35,7 +35,7 @@ class NotificationHelper(context: Context) {
         }
     }
 
-    fun showProgress(current: Int, total: Int, folderName: String) {
+    override fun showProgress(current: Int, total: Int, folderName: String) {
         val notification = NotificationCompat.Builder(appContext, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Translating: $folderName ($current / $total)")
@@ -46,7 +46,7 @@ class NotificationHelper(context: Context) {
         notificationManager.notify(NOTIFICATION_ID_PROGRESS, notification)
     }
 
-    fun showCompletion(folderName: String) {
+    override fun showCompletion(folderName: String) {
         notificationManager.cancel(NOTIFICATION_ID_PROGRESS)
         val notification = NotificationCompat.Builder(appContext, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -59,7 +59,7 @@ class NotificationHelper(context: Context) {
         notificationManager.notify(NOTIFICATION_ID_COMPLETE, notification)
     }
 
-    fun cancel() {
+    override fun cancel() {
         notificationManager.cancel(NOTIFICATION_ID_PROGRESS)
     }
 }

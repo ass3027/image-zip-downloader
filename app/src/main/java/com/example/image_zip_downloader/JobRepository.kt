@@ -5,9 +5,9 @@ import com.example.image_zip_downloader.model.Job
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.builtins.ListSerializer
 
-class JobRepository(context: Context) {
+class JobRepository(context: Context, prefsName: String = "jobs") {
 
-    private val prefs = context.getSharedPreferences("jobs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val listSerializer = ListSerializer(Job.serializer())
 

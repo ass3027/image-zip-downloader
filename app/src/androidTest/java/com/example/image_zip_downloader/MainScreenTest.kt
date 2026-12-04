@@ -1,0 +1,233 @@
+package com.example.image_zip_downloader
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.image_zip_downloader.model.Job
+import com.example.image_zip_downloader.model.JobStatusResponse
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Drives the real [MainScreen] and [MainViewModel] against fake network/storage, checking
+ * how the screens connect: login, picker, translation run, job history and viewer.
+ */
+@RunWith(AndroidJUnit4::class)
+class MainScreenTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val api = FakeTranslatorApi()
+    private val fileStore = FakeFileStore(context.cacheDir)
+    private val notifier = FakeNotifier()
+    private lateinit var prefs: UserPreferences
+    private lateinit var jobRepository: JobRepository
+    private lateinit var viewModel: MainViewModel
+
+    @Before
+    fun setUp() {
+        listOf(PREFS, JOBS).forEach {
+            context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        prefs = UserPreferences(context, PREFS)
+        jobRepository = JobRepository(context, JOBS)
+    }
+
+    /** Creates the ViewModel (which reads prefs and may auto-login) and shows the app. */
+    private fun launch() {
+        viewModel = MainViewModel(
+            apiService = api,
+            fileStore = fileStore,
+            notificationHelper = notifier,
+            userPrefs = prefs,
+            jobRepository = jobRepository,
+            cacheDir = context.cacheDir,
+            pollIntervalMs = 10
+        )
+        composeRule.setContent { MainScreen(viewModel = viewModel) }
+    }
+
+    private fun launchLoggedIn() {
+        prefs.saveCredentials("saved@example.com", "secret")
+        launch()
+        waitForText("Start Translation")
+    }
+
+    private fun waitForText(text: String, substring: Boolean = false) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasText(text, substring = substring))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    // ---- login ----
+
+    @Test
+    fun noSavedCredentials_loginShowsTranslationScreen() {
+        launch()
+
+        composeRule.onNodeWithText("Login").assertIsDisplayed()
+        composeRule.onNodeWithText("Email").performTextInput("me@example.com")
+        composeRule.onNodeWithText("Password").performTextInput("pw")
+        composeRule.onNodeWithText("Login").performClick()
+
+        waitForText("Start Translation")
+        assertEquals(listOf("me@example.com" to "pw"), api.logins)
+    }
+
+    @Test
+    fun savedCredentials_logInAutomatically() {
+        launchLoggedIn()
+
+        assertEquals(listOf("saved@example.com" to "secret"), api.logins)
+    }
+
+    @Test
+    fun loginFailure_staysOnLoginWithError() {
+        api.loginError = IllegalStateException("bad password")
+        prefs.saveCredentials("saved@example.com", "wrong")
+        launch()
+
+        waitForText("Login failed: bad password")
+        composeRule.onNodeWithText("Login").assertIsDisplayed()
+    }
+
+    // ---- folder picker ----
+
+    @Test
+    fun browse_opensPicker_andSelectingFolderSetsSource() {
+        prefs.saveParentFolder("content://fake/tree/parent", "manga")
+        fileStore.subfolders = listOf(
+            FileOperations.FolderEntry("ch1", "Chapter 1", 0L),
+            FileOperations.FolderEntry("ch2", "Chapter 2", 0L)
+        )
+        launchLoggedIn()
+
+        // First "Browse" is the source folder row, second is the output directory
+        composeRule.onAllNodesWithText("Browse").onFirst().performClick()
+        waitForText("Chapter 2")
+        composeRule.onNodeWithText("Chapter 2").performClick()
+
+        composeRule.onNodeWithText("Start Translation").assertIsDisplayed()
+        composeRule.onNodeWithText("Chapter 2").assertIsDisplayed()
+        assertEquals("content://fake/tree/parent/document/ch2", viewModel.selectedFolderUri.toString())
+    }
+
+    @Test
+    fun pickerBack_returnsToMainScreen() {
+        launchLoggedIn()
+
+        composeRule.onAllNodesWithText("Browse").onFirst().performClick()
+        composeRule.onNodeWithText("Select Source Folder").assertIsDisplayed()
+        composeRule.onNodeWithText("< Back").performClick()
+
+        composeRule.onNodeWithText("Start Translation").assertIsDisplayed()
+    }
+
+    // ---- job history -> viewer ----
+
+    @Test
+    fun tappingJob_opensViewer_andBackReturns() {
+        jobRepository.saveJob(
+            Job("job-0", "Old Chapter", "completed", "content://fake/output/old", 1L)
+        )
+        fileStore.imagesByFolder["content://fake/output/old"] = fakeImages("1.png", "2.png")
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("Old Chapter").performClick()
+
+        waitForText("1 / 2")
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_INDICATOR).assertTextEquals("1 / 2")
+        composeRule.onNodeWithText("Old Chapter").assertIsDisplayed()
+
+        composeRule.onNodeWithText("< Back").performClick()
+        composeRule.onNodeWithText("Job History").assertIsDisplayed()
+    }
+
+    @Test
+    fun jobWithMissingImages_showsEmptyViewer() {
+        jobRepository.saveJob(
+            Job("job-0", "Empty Chapter", "completed", "content://fake/output/empty", 1L)
+        )
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("Empty Chapter").performClick()
+
+        waitForText("No images found")
+    }
+
+    // ---- translation run ----
+
+    private fun launchReadyToTranslate() {
+        prefs.saveSourceFolder("content://fake/tree/parent/document/ch5", "Chapter 5")
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        launchLoggedIn()
+    }
+
+    @Test
+    fun translationSuccess_savesJob_andViewResultOpensViewer() {
+        fileStore.imagesByFolder[fileStore.extractedOutputPath] = fakeImages("1.png", "2.png", "3.png")
+        launchReadyToTranslate()
+
+        composeRule.onNodeWithText("Start Translation").performClick()
+
+        waitForText("Done!")
+        assertEquals(listOf("content://fake/tree/parent/document/ch5"), fileStore.zippedFolders.map { it.toString() })
+        assertEquals(listOf("job-1"), api.downloads)
+        assertEquals(listOf("Chapter 5"), notifier.completions)
+        assertEquals(listOf("job-1"), jobRepository.getJobs().map { it.jobId })
+
+        composeRule.onNodeWithText("View Result").performClick()
+
+        waitForText("1 / 3")
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_INDICATOR).assertTextEquals("1 / 3")
+    }
+
+    @Test
+    fun partialResult_reportsPartialCount() {
+        api.uploadResult = api.uploadResult.copy(
+            translatedImageCount = 2,
+            status = JobStatusResponse.STATUS_PARTIAL
+        )
+        launchReadyToTranslate()
+
+        composeRule.onNodeWithText("Start Translation").performClick()
+
+        waitForText("Done (partial: 2/3)")
+        composeRule.onNodeWithText("View Result").assertIsDisplayed()
+        assertEquals("partial", jobRepository.getJobs().single().status)
+    }
+
+    @Test
+    fun serverError_showsErrorWithoutViewResult() {
+        api.uploadResult = api.uploadResult.copy(status = JobStatusResponse.STATUS_ERROR)
+        launchReadyToTranslate()
+
+        composeRule.onNodeWithText("Start Translation").performClick()
+
+        waitForText("Translation failed", substring = true)
+        composeRule.onNodeWithText("View Result").assertDoesNotExist()
+        assertEquals(emptyList<Job>(), jobRepository.getJobs())
+    }
+
+    companion object {
+        private const val PREFS = "test_user_prefs"
+        private const val JOBS = "test_jobs"
+    }
+}

@@ -66,7 +66,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MainScreen(modifier: Modifier = Modifier, viewModel: MainViewModel = viewModel()) {
+fun MainScreen(
+    modifier: Modifier = Modifier,
+    viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
+) {
     if (!viewModel.isLoggedIn) {
         LoginScreen(viewModel = viewModel, modifier = modifier)
     } else if (viewModel.showViewer) {

@@ -4,9 +4,9 @@ import android.content.Context
 import java.security.SecureRandom
 import java.util.UUID
 
-class UserPreferences(context: Context) {
+class UserPreferences(context: Context, prefsName: String = "user_prefs") {
 
-    private val prefs = context.getSharedPreferences("user_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     fun saveCredentials(email: String, password: String) {
         prefs.edit()

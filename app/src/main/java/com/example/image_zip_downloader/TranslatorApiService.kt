@@ -40,7 +40,7 @@ class ApiException(val code: Int, message: String) : Exception(message)
 class TranslatorApiService(
     private val fingerprint: String,
     private val clientUuid: String
-) {
+) : TranslatorApi {
 
     private val baseUrl = BASE_URL.toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true }
@@ -83,7 +83,7 @@ class TranslatorApiService(
 
     // ---- auth ----
 
-    fun login(email: String, password: String): LoginResponse {
+    override fun login(email: String, password: String): LoginResponse {
         val body = json.encodeToString(LoginRequest.serializer(), LoginRequest(email, password))
         val response = postJson("auth/login", body, LoginResponse.serializer())
         credentials = email to password
@@ -104,7 +104,7 @@ class TranslatorApiService(
 
     // ---- account / models ----
 
-    fun getCurrentUser(): CurrentUserResponse {
+    override fun getCurrentUser(): CurrentUserResponse {
         val u = baseUrl.newBuilder().addPathSegment("metrics")
             .addQueryParameter("clientUuid", clientUuid)
             .addQueryParameter("fingerprint", fingerprint)
@@ -113,17 +113,17 @@ class TranslatorApiService(
         return execute(request, CurrentUserResponse.serializer())
     }
 
-    fun getUploadModels(): TranslationModelsResponse =
+    override fun getUploadModels(): TranslationModelsResponse =
         execute(Request.Builder().url(url("translate/models/upload")).get().build(),
             TranslationModelsResponse.serializer())
 
     // ---- upload (init -> chunks -> complete) ----
 
-    fun upload(
+    override fun upload(
         zipFile: File,
         targetLangCode: String,
         translationModel: String,
-        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
+        onProgress: (sent: Long, total: Long) -> Unit
     ): JobStatusResponse {
         val total = zipFile.length()
         val initBody = json.encodeToString(
@@ -177,13 +177,13 @@ class TranslatorApiService(
 
     // ---- job ----
 
-    fun getStatus(jobId: String): JobStatusResponse {
+    override fun getStatus(jobId: String): JobStatusResponse {
         val u = baseUrl.newBuilder().addPathSegments("translate/as-reader-format/get")
             .addQueryParameter("jobId", jobId).build()
         return execute(Request.Builder().url(u).get().build(), JobStatusResponse.serializer())
     }
 
-    fun download(jobId: String, dest: File) {
+    override fun download(jobId: String, dest: File) {
         val u = baseUrl.newBuilder().addPathSegments("translate/as-reader-format/download")
             .addQueryParameter("jobId", jobId).build()
         client.newCall(Request.Builder().url(u).get().build()).execute().use { response ->
