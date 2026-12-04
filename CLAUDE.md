@@ -92,6 +92,14 @@ app/src/main/java/com/example/image_zip_downloader/
 
 Each run uses 2 images of the account's upload quota.
 
+`FolderPickerScreenTest` (instrumented, no network) checks the folder picker's UI behavior with fake data. `FolderPickerScreen` is stateless (state + callbacks); `FolderPickerRoute` wires it to `MainViewModel`. To run only this test without using quota:
+
+```bash
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.image_zip_downloader.FolderPickerScreenTest
+```
+
+Android 15+ devices need Espresso 3.7.0 or later. Older versions fail with `NoSuchMethodException: InputManager.getInstance`.
+
 ## Release
 
 `release.sh` builds the signed release APK, tags `v<versionName>`, pushes the tag, and creates a GitHub release with `gh`. Signing reads `keystore.properties` (git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bump `versionName` in `app/build.gradle.kts` before releasing.

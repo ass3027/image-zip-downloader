@@ -69,7 +69,7 @@ fun MainScreen(modifier: Modifier = Modifier, viewModel: MainViewModel = viewMod
     if (!viewModel.isLoggedIn) {
         LoginScreen(viewModel = viewModel, modifier = modifier)
     } else if (viewModel.showFolderPicker) {
-        FolderPickerScreen(viewModel = viewModel, modifier = modifier)
+        FolderPickerRoute(viewModel = viewModel, modifier = modifier)
     } else {
         TranslationScreen(viewModel = viewModel, modifier = modifier)
     }

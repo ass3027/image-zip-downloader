@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
@@ -44,15 +45,12 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * In-app replacement for the system folder picker: lists the direct subfolders of a
- * saved parent folder. Only names and dates are loaded (no thumbnails), and sorting
- * happens in memory, so a parent with hundreds of folders stays responsive.
+ * Wires [FolderPickerScreen] to [MainViewModel] and owns the system picker used to
+ * choose the parent folder. All UI behavior lives in the stateless screen.
  */
 @Composable
-fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
+fun FolderPickerRoute(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    BackHandler { viewModel.closeFolderPicker() }
-
     val parentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -71,25 +69,71 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
         .appendPath("tree")
         .appendPath("primary:Download")
         .build()
-
-    var query by rememberSaveable { mutableStateOf("") }
     val translatedNames = remember(viewModel.jobs) { viewModel.jobs.map { it.folderName }.toSet() }
 
-    val visibleFolders = remember(
-        viewModel.subfolders, viewModel.folderSortByDate, viewModel.folderSortAscending, query
-    ) {
+    FolderPickerScreen(
+        state = FolderPickerState(
+            parentFolderName = viewModel.parentFolderName,
+            hasParentFolder = viewModel.parentFolderUri != null,
+            folders = viewModel.subfolders,
+            translatedNames = translatedNames,
+            sortByDate = viewModel.folderSortByDate,
+            sortAscending = viewModel.folderSortAscending,
+            isLoading = viewModel.isLoadingFolders,
+            error = viewModel.folderError
+        ),
+        onBack = viewModel::closeFolderPicker,
+        onChooseParent = { parentPicker.launch(defaultParentUri) },
+        onSortChange = viewModel::setFolderSort,
+        onRefresh = viewModel::loadSubfolders,
+        onSelect = viewModel::selectSubfolder,
+        modifier = modifier
+    )
+}
+
+/** Everything [FolderPickerScreen] renders; the search query is kept as local UI state. */
+data class FolderPickerState(
+    val parentFolderName: String = "",
+    val hasParentFolder: Boolean = false,
+    val folders: List<FileOperations.FolderEntry> = emptyList(),
+    val translatedNames: Set<String> = emptySet(),
+    val sortByDate: Boolean = false,
+    val sortAscending: Boolean = true,
+    val isLoading: Boolean = false,
+    val error: String? = null
+)
+
+/**
+ * In-app replacement for the system folder picker: lists the direct subfolders of a
+ * saved parent folder. Only names and dates are loaded (no thumbnails), and sorting
+ * happens in memory, so a parent with hundreds of folders stays responsive.
+ */
+@Composable
+fun FolderPickerScreen(
+    state: FolderPickerState,
+    onBack: () -> Unit,
+    onChooseParent: () -> Unit,
+    onSortChange: (sortByDate: Boolean, ascending: Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onSelect: (FileOperations.FolderEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onBack)
+
+    var query by rememberSaveable { mutableStateOf("") }
+    val visibleFolders = remember(state.folders, state.sortByDate, state.sortAscending, query) {
         val filtered = if (query.isBlank()) {
-            viewModel.subfolders
+            state.folders
         } else {
-            viewModel.subfolders.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            state.folders.filter { it.name.contains(query.trim(), ignoreCase = true) }
         }
-        val comparator: Comparator<FileOperations.FolderEntry> = if (viewModel.folderSortByDate) {
+        val comparator: Comparator<FileOperations.FolderEntry> = if (state.sortByDate) {
             compareBy<FileOperations.FolderEntry> { it.lastModified }
                 .thenComparing({ it.name }, NaturalOrderComparator)
         } else {
             compareBy(NaturalOrderComparator) { it.name }
         }
-        filtered.sortedWith(if (viewModel.folderSortAscending) comparator else comparator.reversed())
+        filtered.sortedWith(if (state.sortAscending) comparator else comparator.reversed())
     }
 
     Column(
@@ -98,7 +142,7 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { viewModel.closeFolderPicker() }) { Text("< Back") }
+            TextButton(onClick = onBack) { Text("< Back") }
             Spacer(modifier = Modifier.width(8.dp))
             Text("Select Source Folder", style = MaterialTheme.typography.titleMedium)
         }
@@ -112,18 +156,18 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
             Column(modifier = Modifier.weight(1f)) {
                 Text("Parent Folder", style = MaterialTheme.typography.labelMedium)
                 Text(
-                    viewModel.parentFolderName.ifEmpty { "Not selected" },
+                    state.parentFolderName.ifEmpty { "Not selected" },
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            OutlinedButton(onClick = { parentPicker.launch(defaultParentUri) }) {
-                Text(if (viewModel.parentFolderUri == null) "Choose" else "Change")
+            OutlinedButton(onClick = onChooseParent) {
+                Text(if (state.hasParentFolder) "Change" else "Choose")
             }
         }
 
-        if (viewModel.parentFolderUri == null) {
+        if (!state.hasParentFolder) {
             Spacer(modifier = Modifier.height(24.dp))
             Text(
                 "Choose the folder that contains your image folders. " +
@@ -132,7 +176,7 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
             )
             Spacer(modifier = Modifier.height(12.dp))
             Button(
-                onClick = { parentPicker.launch(defaultParentUri) },
+                onClick = onChooseParent,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Choose Parent Folder") }
             return@Column
@@ -144,7 +188,9 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
             onValueChange = { query = it },
             label = { Text("Search") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(FolderPickerTags.SEARCH)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -153,32 +199,30 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
-                selected = !viewModel.folderSortByDate,
-                onClick = { viewModel.setFolderSort(false, viewModel.folderSortAscending) },
+                selected = !state.sortByDate,
+                onClick = { onSortChange(false, state.sortAscending) },
                 label = { Text("Name") }
             )
             FilterChip(
-                selected = viewModel.folderSortByDate,
-                onClick = { viewModel.setFolderSort(true, viewModel.folderSortAscending) },
+                selected = state.sortByDate,
+                onClick = { onSortChange(true, state.sortAscending) },
                 label = { Text("Date") }
             )
             FilterChip(
                 selected = false,
-                onClick = {
-                    viewModel.setFolderSort(viewModel.folderSortByDate, !viewModel.folderSortAscending)
-                },
-                label = { Text(if (viewModel.folderSortAscending) "Asc ↑" else "Desc ↓") }
+                onClick = { onSortChange(state.sortByDate, !state.sortAscending) },
+                label = { Text(if (state.sortAscending) "Asc ↑" else "Desc ↓") }
             )
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = { viewModel.loadSubfolders() }) { Text("Refresh") }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
         }
 
         Text(
-            "${visibleFolders.size} / ${viewModel.subfolders.size} folders",
+            "${visibleFolders.size} / ${state.folders.size} folders",
             style = MaterialTheme.typography.bodySmall
         )
 
-        viewModel.folderError?.let { error ->
+        state.error?.let { error ->
             Spacer(modifier = Modifier.height(8.dp))
             Text(error, color = MaterialTheme.colorScheme.error)
         }
@@ -186,23 +230,25 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
         Spacer(modifier = Modifier.height(4.dp))
         HorizontalDivider()
 
-        if (viewModel.isLoadingFolders && viewModel.subfolders.isEmpty()) {
+        if (state.isLoading && state.folders.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .padding(24.dp)
+                    .testTag(FolderPickerTags.LOADING),
                 contentAlignment = Alignment.Center
             ) { CircularProgressIndicator() }
         } else {
             val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(visibleFolders, key = { it.documentId }) { folder ->
-                    val translated = folder.name in translatedNames
+                    val translated = folder.name in state.translatedNames
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { viewModel.selectSubfolder(folder) }
+                            .clickable { onSelect(folder) }
                             .padding(vertical = 10.dp, horizontal = 4.dp)
+                            .testTag(FolderPickerTags.folderRow(folder.documentId))
                     ) {
                         Text(
                             folder.name,
@@ -237,6 +283,13 @@ fun FolderPickerScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) 
             }
         }
     }
+}
+
+/** Test tags for [FolderPickerScreen] UI tests. */
+object FolderPickerTags {
+    const val SEARCH = "folder_picker_search"
+    const val LOADING = "folder_picker_loading"
+    fun folderRow(documentId: String) = "folder_row_$documentId"
 }
 
 /** Case-insensitive comparison that orders embedded numbers by value ("2" before "10"). */
