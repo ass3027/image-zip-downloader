@@ -1,6 +1,6 @@
 # Image Zip Downloader
 
-Android app that automates the image translation workflow using the ichigoreader.com translator API.
+Android app that automates the image translation workflow using the Ichigo translator API (ichigo.moe).
 
 ## Purpose
 
@@ -8,13 +8,14 @@ Replaces the manual process of zipping image folders, uploading to a translator,
 
 ## Automated Workflow
 
-1. User selects an image folder on device
-2. App zips the folder
-3. App uploads the zip to the translator API
-4. App polls for translation completion
-5. App downloads the result zip
-6. App extracts the downloaded zip to the output directory
-7. App deletes the downloaded zip file
+1. User selects an image folder on device (optional file count limit: first N images by name)
+2. App zips the folder's images
+3. App picks the account tier's default translation model
+4. App uploads the zip in chunks (init → chunks → complete)
+5. App polls `status` until a terminal state: `complete` succeeds, `partial-complete` downloads what was translated, `error` fails
+6. App downloads the result zip immediately (results expire about 1 hour after completion)
+7. App extracts the result into a subfolder (named after the source folder) of the output directory
+8. App deletes both the uploaded and the downloaded zip from cache, saves the job, and posts a completion notification
 
 ## Translator API
 
@@ -41,7 +42,8 @@ API spec is at `api-spec.md` (re-verified 2026-12-05). Base URL is `https://ichi
 - **Language**: Kotlin
 - **UI**: Jetpack Compose with Material 3
 - **Min SDK**: 24, Target SDK: 36
-- **Build**: Gradle 9.2.1 with version catalogs (`gradle/libs.versions.toml`)
+- **Build**: Gradle 9.3.1, AGP 9.1.0, Kotlin 2.2.10, with version catalogs (`gradle/libs.versions.toml`)
+- **HTTP**: OkHttp + kotlinx.serialization
 - **Package**: `com.example.image_zip_downloader`
 
 ## Project Structure
@@ -62,10 +64,31 @@ app/src/main/java/com/example/image_zip_downloader/
 ## UX Requirements
 
 - Default paths should be preconfigured for both the image folder picker and the unzip output directory
+  - Pickers open at `Download` (source) and `Pictures` (output) by default (`MainActivity.kt`)
+  - The last chosen folders are saved in `UserPreferences` and restored on launch
 - Completed jobs should be listed in the UI; tapping a job navigates to its output directory
+- Saved credentials log in automatically on launch
 
 ## Build
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
+
+## Testing
+
+`TranslationE2ETest` (instrumented) runs the full flow against the real ichigo.moe API: login, chunked upload, polling, download, extract.
+
+1. Copy `e2e.properties.example` to `e2e.properties` (git-ignored) and fill in `email` / `password`
+2. Start an emulator or connect a device
+3. Run:
+
+```bash
+./gradlew :app:connectedDebugAndroidTest
+```
+
+Each run uses 2 images of the account's upload quota.
+
+## Release
+
+`release.sh` builds the signed release APK, tags `v<versionName>`, pushes the tag, and creates a GitHub release with `gh`. Signing reads `keystore.properties` (git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bump `versionName` in `app/build.gradle.kts` before releasing.

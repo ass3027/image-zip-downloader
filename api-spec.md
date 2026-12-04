@@ -1,6 +1,9 @@
 # Ichigo Translator API spec
 
-Verified 2026-12-05 by a real run in Chrome (01.zip, 2 images) plus reading the site's JS bundle (`/public/assets/index-201d9436.js`).
+Verified 2026-12-05 three ways:
+- a real run in Chrome (01.zip, 2 images)
+- the site's JS bundle (`/public/assets/index-201d9436.js`)
+- the app's `TranslationE2ETest` passing against the live API, which covers login, `/metrics`, `/translate/models/upload`, init, chunk, complete, get and download
 
 ## 0. Base URL
 
@@ -63,7 +66,7 @@ The old single multipart request `POST /translate/as-reader-format` is gone. It 
   "translationModel": "gpt6.1-terra"
 }
 ```
-Response:
+Response (shape confirmed by the E2E test decoding it):
 ```json
 { "uploadId": "e51f00c1-...", "chunkSize": <bytes>, "bytesReceived": 0 }
 ```
@@ -74,7 +77,7 @@ Response:
 `POST /translate/as-reader-format/upload/{uploadId}`
 - Headers: `Content-Type: application/octet-stream`, `Upload-Offset: <current bytesReceived>`
 - Body: file bytes `[offset, offset + chunkSize)`
-- Response: `{ "bytesReceived": <n> }`. Repeat until it reaches fileSize.
+- Response: `{ "bytesReceived": <n> }`. Repeat until it reaches fileSize. The E2E test confirmed the final value equals the file size.
 - 01.zip (~860 KB) went up in a single chunk.
 
 **Site retry policy:**
