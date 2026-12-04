@@ -1,0 +1,4 @@
+# Copy to e2e.properties (git-ignored) and fill in the ichigo.moe test account.
+# Used by TranslationE2ETest: ./gradlew :app:connectedDebugAndroidTest
+email=
+password=

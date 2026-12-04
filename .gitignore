@@ -18,3 +18,4 @@ gradke
 local.properties
 keystore.properties
 *.jks
+e2e.properties

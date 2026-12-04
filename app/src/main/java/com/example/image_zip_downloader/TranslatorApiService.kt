@@ -1,109 +1,226 @@
 package com.example.image_zip_downloader
 
+import com.example.image_zip_downloader.model.CurrentUserResponse
 import com.example.image_zip_downloader.model.JobStatusResponse
 import com.example.image_zip_downloader.model.LoginRequest
 import com.example.image_zip_downloader.model.LoginResponse
+import com.example.image_zip_downloader.model.TranslationModelsResponse
+import com.example.image_zip_downloader.model.UploadCompleteRequest
+import com.example.image_zip_downloader.model.UploadInitRequest
+import com.example.image_zip_downloader.model.UploadInitResponse
+import com.example.image_zip_downloader.model.UploadProgressResponse
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import okhttp3.Authenticator
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody
+import okhttp3.Response
+import okhttp3.Route
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
-class TranslatorApiService {
+class ApiException(val code: Int, message: String) : Exception(message)
 
-    private val baseUrl = "https://ichigoreader.com"
+/**
+ * Client for the Ichigo translator API. See api-spec.md.
+ *
+ * Auth cookies (access_cookie, refresh_token_cookie, and the load-balancer cookie)
+ * live in an in-memory cookie jar, filled by /auth/login and /auth/refresh.
+ * A 401 on any non-auth request triggers /auth/refresh, then a fresh login with
+ * the last credentials, then one retry.
+ */
+class TranslatorApiService(
+    private val fingerprint: String,
+    private val clientUuid: String
+) {
 
+    private val baseUrl = BASE_URL.toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true }
+    private val jsonMedia = "application/json".toMediaType()
+    private val octetMedia = "application/octet-stream".toMediaType()
+
+    @Volatile private var credentials: Pair<String, String>? = null
+
+    private val cookieJar = object : CookieJar {
+        private val store = mutableMapOf<String, Cookie>()
+
+        @Synchronized
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            for (c in cookies) store["${c.domain}|${c.path}|${c.name}"] = c
+        }
+
+        @Synchronized
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val now = System.currentTimeMillis()
+            store.values.removeAll { it.expiresAt < now }
+            return store.values.filter { it.matches(url) }
+        }
+    }
+
+    private val authenticator = object : Authenticator {
+        override fun authenticate(route: Route?, response: Response): Request? {
+            val path = response.request.url.encodedPath
+            if (path.startsWith("/auth/") || response.priorResponse != null) return null
+            return if (reauthenticate()) response.request.newBuilder().build() else null
+        }
+    }
 
     private val client = OkHttpClient.Builder()
+        .cookieJar(cookieJar)
+        .authenticator(authenticator)
         .connectTimeout(60, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
+    // ---- auth ----
+
     fun login(email: String, password: String): LoginResponse {
         val body = json.encodeToString(LoginRequest.serializer(), LoginRequest(email, password))
-            .toRequestBody("application/json".toMediaType())
-
-        val request = Request.Builder()
-            .url("$baseUrl/auth/login")
-            .post(body)
-            .build()
-
-        val response = client.newCall(request).execute()
-        val responseBody = response.body?.string() ?: throw Exception("Empty response body")
-        if (!response.isSuccessful) {
-            throw Exception("Login failed (${response.code}): $responseBody")
-        }
-        return json.decodeFromString(LoginResponse.serializer(), responseBody)
+        val response = postJson("auth/login", body, LoginResponse.serializer())
+        credentials = email to password
+        return response
     }
+
+    @Synchronized
+    private fun reauthenticate(): Boolean {
+        val refreshed = runCatching {
+            client.newCall(Request.Builder().url(url("auth/refresh")).post(EMPTY_BODY).build())
+                .execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+        if (refreshed) return true
+
+        val (email, password) = credentials ?: return false
+        return runCatching { login(email, password) }.isSuccess
+    }
+
+    // ---- account / models ----
+
+    fun getCurrentUser(): CurrentUserResponse {
+        val u = baseUrl.newBuilder().addPathSegment("metrics")
+            .addQueryParameter("clientUuid", clientUuid)
+            .addQueryParameter("fingerprint", fingerprint)
+            .build()
+        val request = Request.Builder().url(u).header("Client-Version", "1.0.1").get().build()
+        return execute(request, CurrentUserResponse.serializer())
+    }
+
+    fun getUploadModels(): TranslationModelsResponse =
+        execute(Request.Builder().url(url("translate/models/upload")).get().build(),
+            TranslationModelsResponse.serializer())
+
+    // ---- upload (init -> chunks -> complete) ----
 
     fun upload(
-        accessToken: String,
-        refreshToken: String,
         zipFile: File,
-        fingerprint: String
+        targetLangCode: String,
+        translationModel: String,
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
     ): JobStatusResponse {
-        val requestBody = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart(
-                "file", zipFile.name,
-                zipFile.asRequestBody("application/x-zip-compressed".toMediaType())
+        val total = zipFile.length()
+        val initBody = json.encodeToString(
+            UploadInitRequest.serializer(),
+            UploadInitRequest(
+                fileName = zipFile.name,
+                fileSize = total,
+                lastModified = zipFile.lastModified(),
+                contentType = "application/zip",
+                targetLangCode = targetLangCode,
+                translationModel = translationModel
             )
-            .addFormDataPart("fingerprint", fingerprint)
-            .addFormDataPart("targetLangCode", "ko")
-            .addFormDataPart("translationModel", "undefined")
-            .build()
+        )
+        val init = postJson("translate/as-reader-format/upload/init", initBody, UploadInitResponse.serializer())
+        val uploadId = init.uploadId
+        var offset = init.bytesReceived
+        val chunkSize = init.chunkSize.coerceAtLeast(MIN_CHUNK_SIZE)
+        onProgress(offset, total)
 
-        val request = Request.Builder()
-            .url("$baseUrl/translate/as-reader-format")
-            .header("Cookie", buildCookie(accessToken, refreshToken))
-            .post(requestBody)
-            .build()
-
-        val response = client.newCall(request).execute()
-        val responseBody = response.body?.string() ?: throw Exception("Empty response body")
-        if (!response.isSuccessful) {
-            throw Exception("Upload failed (${response.code}): $responseBody")
+        RandomAccessFile(zipFile, "r").use { raf ->
+            var failures = 0
+            while (offset < total) {
+                val len = minOf(chunkSize, total - offset).toInt()
+                val buf = ByteArray(len)
+                raf.seek(offset)
+                raf.readFully(buf)
+                try {
+                    val request = Request.Builder()
+                        .url(url("translate/as-reader-format/upload/$uploadId"))
+                        .header("Upload-Offset", offset.toString())
+                        .post(buf.toRequestBody(octetMedia))
+                        .build()
+                    offset = execute(request, UploadProgressResponse.serializer()).bytesReceived
+                    failures = 0
+                    onProgress(offset, total)
+                } catch (e: IOException) {
+                    if (++failures >= MAX_CHUNK_RETRIES) throw e
+                    Thread.sleep(RETRY_DELAY_MS)
+                    // Resync with what the server actually has.
+                    offset = execute(
+                        Request.Builder().url(url("translate/as-reader-format/upload/$uploadId")).get().build(),
+                        UploadProgressResponse.serializer()
+                    ).bytesReceived
+                }
+            }
         }
-        return json.decodeFromString(JobStatusResponse.serializer(), responseBody)
+
+        val completeBody = json.encodeToString(UploadCompleteRequest.serializer(), UploadCompleteRequest(fingerprint))
+        return postJson("translate/as-reader-format/upload/$uploadId/complete", completeBody, JobStatusResponse.serializer())
     }
 
-    fun getStatus(accessToken: String, refreshToken: String, jobId: String): JobStatusResponse {
-        val request = Request.Builder()
-            .url("$baseUrl/translate/as-reader-format/get?jobId=$jobId")
-            .header("Cookie", buildCookie(accessToken, refreshToken))
-            .get()
-            .build()
+    // ---- job ----
 
-        val response = client.newCall(request).execute()
-        val responseBody = response.body?.string() ?: throw Exception("Empty response body")
-        if (!response.isSuccessful) {
-            throw Exception("Status check failed (${response.code}): $responseBody")
-        }
-        return json.decodeFromString(JobStatusResponse.serializer(), responseBody)
+    fun getStatus(jobId: String): JobStatusResponse {
+        val u = baseUrl.newBuilder().addPathSegments("translate/as-reader-format/get")
+            .addQueryParameter("jobId", jobId).build()
+        return execute(Request.Builder().url(u).get().build(), JobStatusResponse.serializer())
     }
 
-    fun download(accessToken: String, refreshToken: String, jobId: String): ResponseBody {
-        val request = Request.Builder()
-            .url("$baseUrl/translate/as-reader-format/download?jobId=$jobId")
-            .header("Cookie", buildCookie(accessToken, refreshToken))
-            .get()
-            .build()
-
-        val response = client.newCall(request).execute()
-        if (!response.isSuccessful) {
-            throw Exception("Download failed (${response.code})")
+    fun download(jobId: String, dest: File) {
+        val u = baseUrl.newBuilder().addPathSegments("translate/as-reader-format/download")
+            .addQueryParameter("jobId", jobId).build()
+        client.newCall(Request.Builder().url(u).get().build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw ApiException(response.code, "Download failed (${response.code})")
+            }
+            val body = response.body ?: throw IOException("Empty download response")
+            dest.outputStream().use { out -> body.byteStream().copyTo(out) }
         }
-        return response.body ?: throw Exception("Empty download response")
     }
 
-    private fun buildCookie(accessToken: String, refreshToken: String): String {
-        return "access_cookie=$accessToken; refresh_token_cookie=$refreshToken"
+    // ---- helpers ----
+
+    private fun url(path: String): HttpUrl = baseUrl.newBuilder().addPathSegments(path).build()
+
+    private fun <T> postJson(path: String, body: String, serializer: KSerializer<T>): T =
+        execute(Request.Builder().url(url(path)).post(body.toRequestBody(jsonMedia)).build(), serializer)
+
+    private fun <T> execute(request: Request, serializer: KSerializer<T>): T {
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw ApiException(
+                    response.code,
+                    "${request.url.encodedPath} failed (${response.code}): ${text.take(300)}"
+                )
+            }
+            if (text.isBlank()) throw IOException("Empty response from ${request.url.encodedPath}")
+            return json.decodeFromString(serializer, text)
+        }
+    }
+
+    companion object {
+        const val BASE_URL = "https://ichigo.moe"
+        private const val MIN_CHUNK_SIZE = 256L * 1024
+        private const val MAX_CHUNK_RETRIES = 5
+        private const val RETRY_DELAY_MS = 2000L
+        private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
     }
 }

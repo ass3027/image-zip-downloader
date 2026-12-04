@@ -5,7 +5,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -112,18 +111,6 @@ object FileOperations {
             }
         }
         return subDirUri.toString()
-    }
-
-    fun sha1Fingerprint(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-1")
-        file.inputStream().use { fis ->
-            val buffer = ByteArray(8192)
-            var bytesRead: Int
-            while (fis.read(buffer).also { bytesRead = it } != -1) {
-                digest.update(buffer, 0, bytesRead)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun deleteFile(file: File) {

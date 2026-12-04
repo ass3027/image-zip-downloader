@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.image_zip_downloader.model.Job
+import com.example.image_zip_downloader.model.JobStatusResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -16,16 +17,17 @@ import java.io.File
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val apiService = TranslatorApiService()
     private val jobRepository = JobRepository(application)
     private val userPrefs = UserPreferences(application)
+    private val apiService = TranslatorApiService(
+        fingerprint = userPrefs.getOrCreateFingerprint(),
+        clientUuid = userPrefs.getOrCreateClientUuid()
+    )
     private val notificationHelper = NotificationHelper(application)
 
     var email by mutableStateOf("")
     var password by mutableStateOf("")
     var isLoggedIn by mutableStateOf(false)
-    var accessToken by mutableStateOf("")
-    var refreshToken by mutableStateOf("")
 
     var selectedFolderUri by mutableStateOf<Uri?>(null)
     var selectedFolderName by mutableStateOf("")
@@ -81,11 +83,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val currentEmail = email
                 val currentPassword = password
-                val response = withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     apiService.login(currentEmail, currentPassword)
                 }
-                accessToken = response.tokens.accessToken
-                refreshToken = response.tokens.refreshToken
                 isLoggedIn = true
                 currentStatus = ""
                 userPrefs.saveCredentials(currentEmail, currentPassword)
@@ -113,39 +113,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     FileOperations.zipFolder(getApplication(), folderUri, limit)
                 }
 
-                // Step 2: SHA-1
-                currentStatus = "Computing fingerprint..."
-                val fingerprint = withContext(Dispatchers.IO) {
-                    FileOperations.sha1Fingerprint(zipFile)
-                }
+                // Step 2: Pick the default translation model for this account's tier
+                currentStatus = "Preparing..."
+                val translationModel = withContext(Dispatchers.IO) { resolveTranslationModel() }
 
-                // Step 3: Upload
+                // Step 3: Upload (init -> chunks -> complete)
                 currentStatus = "Uploading..."
                 val uploadResponse = withContext(Dispatchers.IO) {
-                    apiService.upload(accessToken, refreshToken, zipFile, fingerprint)
+                    apiService.upload(zipFile, TARGET_LANG, translationModel) { sent, total ->
+                        val percent = if (total > 0) sent * 100 / total else 0
+                        currentStatus = "Uploading ($percent%)..."
+                    }
                 }
                 val jobId = uploadResponse.jobId
 
-                // Step 4: Poll
-                currentStatus = "Translating (0/${uploadResponse.totalImageCount})..."
+                // Step 4: Poll until the job reaches a terminal status
                 var statusResponse = uploadResponse
-                while (statusResponse.translatedImageCount < statusResponse.totalImageCount) {
-                    delay(3000)
-                    statusResponse = withContext(Dispatchers.IO) {
-                        apiService.getStatus(accessToken, refreshToken, jobId)
-                    }
+                while (!statusResponse.isFinished) {
                     currentStatus = "Translating (${statusResponse.translatedImageCount}/${statusResponse.totalImageCount})..."
                     notificationHelper.showProgress(statusResponse.translatedImageCount, statusResponse.totalImageCount, selectedFolderName)
+                    delay(POLL_INTERVAL_MS)
+                    statusResponse = withContext(Dispatchers.IO) { apiService.getStatus(jobId) }
                 }
+                if (statusResponse.status == JobStatusResponse.STATUS_ERROR) {
+                    throw IllegalStateException("Server reported an error for job $jobId")
+                }
+                val isPartial = statusResponse.status == JobStatusResponse.STATUS_PARTIAL
 
-                // Step 5: Download
+                // Step 5: Download right away (results expire about 1 hour after completion)
                 currentStatus = "Downloading result..."
                 val downloadedZip = withContext(Dispatchers.IO) {
-                    val responseBody = apiService.download(accessToken, refreshToken, jobId)
                     val file = File(getApplication<Application>().cacheDir, "result_$jobId.zip")
-                    file.outputStream().use { fos ->
-                        responseBody.byteStream().copyTo(fos)
-                    }
+                    apiService.download(jobId, file)
                     file
                 }
 
@@ -165,14 +164,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val job = Job(
                     jobId = jobId,
                     folderName = selectedFolderName,
-                    status = "completed",
+                    status = if (isPartial) "partial" else "completed",
                     outputPath = outputPath,
                     createdAt = System.currentTimeMillis()
                 )
                 jobRepository.saveJob(job)
                 jobs = jobRepository.getJobs()
 
-                currentStatus = "Done!"
+                currentStatus = if (isPartial) {
+                    "Done (partial: ${statusResponse.translatedImageCount}/${statusResponse.totalImageCount})"
+                } else {
+                    "Done!"
+                }
                 notificationHelper.showCompletion(selectedFolderName)
             } catch (e: Exception) {
                 errorMessage = "Translation failed: ${e.message}"
@@ -182,5 +185,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isProcessing = false
             }
         }
+    }
+
+    private fun resolveTranslationModel(): String = runCatching {
+        val tier = runCatching { apiService.getCurrentUser().subscriptionTier }.getOrDefault("free")
+        apiService.getUploadModels().defaultFor(tier)
+    }.getOrNull()?.ifBlank { null } ?: FALLBACK_MODEL
+
+    companion object {
+        private const val TARGET_LANG = "ko"
+        private const val FALLBACK_MODEL = "gpt6-luna"
+        private const val POLL_INTERVAL_MS = 3000L
     }
 }

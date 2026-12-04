@@ -1,6 +1,8 @@
 package com.example.image_zip_downloader
 
 import android.content.Context
+import java.security.SecureRandom
+import java.util.UUID
 
 class UserPreferences(context: Context) {
 
@@ -39,6 +41,22 @@ class UserPreferences(context: Context) {
 
     fun getOutputDirName(): String = prefs.getString(KEY_OUTPUT_DIR_NAME, "") ?: ""
 
+    /** Stable per-install device fingerprint sent to the API (40 hex chars, like the web client's). */
+    fun getOrCreateFingerprint(): String = getOrCreate(KEY_FINGERPRINT) {
+        val bytes = ByteArray(20).also { SecureRandom().nextBytes(it) }
+        bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Stable per-install client UUID sent to the API. */
+    fun getOrCreateClientUuid(): String = getOrCreate(KEY_CLIENT_UUID) { UUID.randomUUID().toString() }
+
+    private fun getOrCreate(key: String, create: () -> String): String {
+        prefs.getString(key, null)?.let { return it }
+        val value = create()
+        prefs.edit().putString(key, value).apply()
+        return value
+    }
+
     companion object {
         private const val KEY_EMAIL = "email"
         private const val KEY_PASSWORD = "password"
@@ -46,5 +64,7 @@ class UserPreferences(context: Context) {
         private const val KEY_SOURCE_FOLDER_NAME = "source_folder_name"
         private const val KEY_OUTPUT_DIR_URI = "output_dir_uri"
         private const val KEY_OUTPUT_DIR_NAME = "output_dir_name"
+        private const val KEY_FINGERPRINT = "fingerprint"
+        private const val KEY_CLIENT_UUID = "client_uuid"
     }
 }

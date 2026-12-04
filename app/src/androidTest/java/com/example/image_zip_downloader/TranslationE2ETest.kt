@@ -6,8 +6,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.test.runTest
+import com.example.image_zip_downloader.model.JobStatusResponse
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -32,7 +33,7 @@ class TranslationE2ETest {
     }
 
     @Test
-    fun fullTranslationWorkflow() = runTest {
+    fun fullTranslationWorkflow() {
         // 1. Generate test PNGs
         imageDir.mkdirs()
         createTestPng(File(imageDir, "test_page_01.png"), Color.RED, "Page 1")
@@ -50,58 +51,49 @@ class TranslationE2ETest {
         assertTrue("Zip file should exist", zipFile.exists())
         assertTrue("Zip file should not be empty", zipFile.length() > 0)
 
-        // 3. Compute SHA-1 fingerprint
-        val fingerprint = FileOperations.sha1Fingerprint(zipFile)
-        assertTrue("Fingerprint should be 40-char hex", fingerprint.length == 40)
-
-        // 4. Login
+        // 3. Login
         val email = arguments.getString("email")
             ?: throw IllegalArgumentException("Missing instrumentation arg: email")
         val password = arguments.getString("password")
             ?: throw IllegalArgumentException("Missing instrumentation arg: password")
-        val apiService = TranslatorApiService()
+        val prefs = UserPreferences(context)
+        val apiService = TranslatorApiService(
+            fingerprint = prefs.getOrCreateFingerprint(),
+            clientUuid = prefs.getOrCreateClientUuid()
+        )
         val loginResponse = apiService.login(email = email, password = password)
-        val accessToken = loginResponse.tokens.accessToken
-        val refreshToken = loginResponse.tokens.refreshToken
-        assertTrue("Access token should not be empty", accessToken.isNotEmpty())
+        assertTrue("Access token should not be empty", loginResponse.tokens.accessToken.isNotEmpty())
 
-        // 5. Upload
-        val uploadResponse = apiService.upload(accessToken, refreshToken, zipFile, fingerprint)
+        // 4. Resolve the tier's default model
+        val tier = apiService.getCurrentUser().subscriptionTier
+        val model = apiService.getUploadModels().defaultFor(tier)
+        assertTrue("Default model should be resolved for tier $tier", model.isNotBlank())
+
+        // 5. Chunked upload (init -> chunks -> complete)
+        var lastSent = -1L
+        val uploadResponse = apiService.upload(zipFile, "ko", model) { sent, _ -> lastSent = sent }
+        assertEquals("Whole file should be acknowledged", zipFile.length(), lastSent)
         val jobId = uploadResponse.jobId
         assertTrue("Job ID should not be empty", jobId.isNotEmpty())
-        assertTrue("Total image count should be 2", uploadResponse.totalImageCount == 2)
+        assertEquals("Total image count", 2, uploadResponse.totalImageCount)
 
-        // 6. Poll for completion (timeout: 120 seconds)
-        val pollIntervalMs = 3_000L
-        val timeoutMs = 120_000L
+        // 6. Poll until a terminal status (timeout: 180 seconds)
+        val timeoutMs = 180_000L
         val startTime = System.currentTimeMillis()
-        var status: String
-
-        do {
-            Thread.sleep(pollIntervalMs)
-            val statusResponse = apiService.getStatus(accessToken, refreshToken, jobId)
-            status = statusResponse.status
-
-            if (statusResponse.translatedImageCount == statusResponse.totalImageCount
-                && statusResponse.totalImageCount > 0
-            ) {
-                break
-            }
-
+        var statusResponse = uploadResponse
+        while (!statusResponse.isFinished) {
             if (System.currentTimeMillis() - startTime > timeoutMs) {
-                fail("Translation timed out after ${timeoutMs / 1000}s. Last status: $status")
+                fail("Translation timed out after ${timeoutMs / 1000}s. Last status: ${statusResponse.status}")
             }
-        } while (true)
+            Thread.sleep(3_000L)
+            statusResponse = apiService.getStatus(jobId)
+        }
+        assertEquals("Job should complete", JobStatusResponse.STATUS_COMPLETE, statusResponse.status)
+        assertEquals(2, statusResponse.translatedImageCount)
 
         // 7. Download the result zip
         val downloadedZip = File(tempDir, "result.zip")
-        val responseBody = apiService.download(accessToken, refreshToken, jobId)
-        responseBody.byteStream().use { input ->
-            FileOutputStream(downloadedZip).use { output ->
-                input.copyTo(output)
-            }
-        }
-        assertTrue("Downloaded zip should exist", downloadedZip.exists())
+        apiService.download(jobId, downloadedZip)
         assertTrue("Downloaded zip should not be empty", downloadedZip.length() > 0)
 
         // 8. Extract to output directory

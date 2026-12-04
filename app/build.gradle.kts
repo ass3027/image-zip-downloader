@@ -12,6 +12,13 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
+// Test account for TranslationE2ETest. Kept out of git; see e2e.properties.example.
+val e2ePropertiesFile = rootProject.file("e2e.properties")
+val e2eProperties = Properties()
+if (e2ePropertiesFile.exists()) {
+    e2ePropertiesFile.inputStream().use { e2eProperties.load(it) }
+}
+
 android {
     namespace = "com.example.image_zip_downloader"
     compileSdk {
@@ -39,6 +46,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        e2eProperties.getProperty("email")?.let { testInstrumentationRunnerArguments["email"] = it }
+        e2eProperties.getProperty("password")?.let { testInstrumentationRunnerArguments["password"] = it }
     }
 
     buildTypes {
