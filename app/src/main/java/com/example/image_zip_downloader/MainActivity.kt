@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
 fun MainScreen(modifier: Modifier = Modifier, viewModel: MainViewModel = viewModel()) {
     if (!viewModel.isLoggedIn) {
         LoginScreen(viewModel = viewModel, modifier = modifier)
+    } else if (viewModel.showFolderPicker) {
+        FolderPickerScreen(viewModel = viewModel, modifier = modifier)
     } else {
         TranslationScreen(viewModel = viewModel, modifier = modifier)
     }
@@ -132,31 +134,12 @@ fun LoginScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
 fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
 
-    val defaultDownloadUri = Uri.Builder()
-        .scheme("content")
-        .authority("com.android.externalstorage.documents")
-        .appendPath("tree")
-        .appendPath("primary:Download")
-        .build()
-
     val defaultPicturesUri = Uri.Builder()
         .scheme("content")
         .authority("com.android.externalstorage.documents")
         .appendPath("tree")
         .appendPath("primary:Pictures")
         .build()
-
-    val folderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        uri?.let {
-            context.contentResolver.takePersistableUriPermission(
-                it,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-            viewModel.setSourceFolder(it, extractDisplayName(it).split("/").last())
-        }
-    }
 
     val outputPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -190,9 +173,7 @@ fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            OutlinedButton(onClick = {
-                folderPicker.launch(defaultDownloadUri)
-            }) {
+            OutlinedButton(onClick = { viewModel.openFolderPicker() }) {
                 Text("Browse")
             }
         }

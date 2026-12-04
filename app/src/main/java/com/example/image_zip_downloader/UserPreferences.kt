@@ -41,6 +41,29 @@ class UserPreferences(context: Context) {
 
     fun getOutputDirName(): String = prefs.getString(KEY_OUTPUT_DIR_NAME, "") ?: ""
 
+    /** Parent folder whose subfolders the in-app picker lists. */
+    fun saveParentFolder(uri: String, name: String) {
+        prefs.edit()
+            .putString(KEY_PARENT_FOLDER_URI, uri)
+            .putString(KEY_PARENT_FOLDER_NAME, name)
+            .apply()
+    }
+
+    fun getParentFolderUri(): String? = prefs.getString(KEY_PARENT_FOLDER_URI, null)
+
+    fun getParentFolderName(): String = prefs.getString(KEY_PARENT_FOLDER_NAME, "") ?: ""
+
+    fun saveFolderSort(sortByDate: Boolean, ascending: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_FOLDER_SORT_BY_DATE, sortByDate)
+            .putBoolean(KEY_FOLDER_SORT_ASC, ascending)
+            .apply()
+    }
+
+    fun getFolderSortByDate(): Boolean = prefs.getBoolean(KEY_FOLDER_SORT_BY_DATE, false)
+
+    fun getFolderSortAscending(): Boolean = prefs.getBoolean(KEY_FOLDER_SORT_ASC, true)
+
     /** Stable per-install device fingerprint sent to the API (40 hex chars, like the web client's). */
     fun getOrCreateFingerprint(): String = getOrCreate(KEY_FINGERPRINT) {
         val bytes = ByteArray(20).also { SecureRandom().nextBytes(it) }
@@ -64,6 +87,10 @@ class UserPreferences(context: Context) {
         private const val KEY_SOURCE_FOLDER_NAME = "source_folder_name"
         private const val KEY_OUTPUT_DIR_URI = "output_dir_uri"
         private const val KEY_OUTPUT_DIR_NAME = "output_dir_name"
+        private const val KEY_PARENT_FOLDER_URI = "parent_folder_uri"
+        private const val KEY_PARENT_FOLDER_NAME = "parent_folder_name"
+        private const val KEY_FOLDER_SORT_BY_DATE = "folder_sort_by_date"
+        private const val KEY_FOLDER_SORT_ASC = "folder_sort_asc"
         private const val KEY_FINGERPRINT = "fingerprint"
         private const val KEY_CLIENT_UUID = "client_uuid"
     }

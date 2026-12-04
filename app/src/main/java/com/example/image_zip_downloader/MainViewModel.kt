@@ -40,6 +40,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var errorMessage by mutableStateOf<String?>(null)
     var fileCountLimit by mutableStateOf("")
 
+    // In-app subfolder picker
+    var showFolderPicker by mutableStateOf(false)
+    var parentFolderUri by mutableStateOf<Uri?>(null)
+    var parentFolderName by mutableStateOf("")
+    var folderSortByDate by mutableStateOf(userPrefs.getFolderSortByDate())
+    var folderSortAscending by mutableStateOf(userPrefs.getFolderSortAscending())
+    var subfolders by mutableStateOf(listOf<FileOperations.FolderEntry>())
+    var isLoadingFolders by mutableStateOf(false)
+    var folderError by mutableStateOf<String?>(null)
+
     init {
         jobs = jobRepository.getJobs()
 
@@ -51,6 +61,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         userPrefs.getOutputDirUri()?.let { uriStr ->
             outputDirUri = Uri.parse(uriStr)
             outputDirName = userPrefs.getOutputDirName()
+        }
+        userPrefs.getParentFolderUri()?.let { uriStr ->
+            parentFolderUri = Uri.parse(uriStr)
+            parentFolderName = userPrefs.getParentFolderName()
         }
 
         // Restore saved credentials and auto-login
@@ -67,6 +81,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectedFolderUri = uri
         selectedFolderName = name
         userPrefs.saveSourceFolder(uri.toString(), name)
+    }
+
+    fun setParentFolder(uri: Uri, name: String) {
+        parentFolderUri = uri
+        parentFolderName = name
+        userPrefs.saveParentFolder(uri.toString(), name)
+        subfolders = emptyList()
+        loadSubfolders()
+    }
+
+    fun openFolderPicker() {
+        showFolderPicker = true
+        loadSubfolders()
+    }
+
+    fun closeFolderPicker() {
+        showFolderPicker = false
+    }
+
+    fun loadSubfolders() {
+        val treeUri = parentFolderUri ?: return
+        viewModelScope.launch {
+            isLoadingFolders = true
+            folderError = null
+            try {
+                subfolders = withContext(Dispatchers.IO) {
+                    FileOperations.listSubfolders(getApplication(), treeUri)
+                }
+            } catch (e: Exception) {
+                // Usually the persisted permission was revoked or the folder was removed
+                folderError = "Failed to read folder: ${e.message}"
+                subfolders = emptyList()
+            } finally {
+                isLoadingFolders = false
+            }
+        }
+    }
+
+    fun setFolderSort(sortByDate: Boolean, ascending: Boolean) {
+        folderSortByDate = sortByDate
+        folderSortAscending = ascending
+        userPrefs.saveFolderSort(sortByDate, ascending)
+    }
+
+    fun selectSubfolder(entry: FileOperations.FolderEntry) {
+        val treeUri = parentFolderUri ?: return
+        setSourceFolder(FileOperations.childFolderUri(treeUri, entry.documentId), entry.name)
+        showFolderPicker = false
     }
 
     fun setOutputDir(uri: Uri, name: String) {

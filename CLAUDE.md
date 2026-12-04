@@ -51,6 +51,7 @@ API spec is at `api-spec.md` (re-verified 2026-12-05). Base URL is `https://ichi
 ```
 app/src/main/java/com/example/image_zip_downloader/
 ├── MainActivity.kt          # Compose UI (login, translation screen, job list)
+├── FolderPickerScreen.kt    # In-app subfolder picker (sort, search, translated marks)
 ├── MainViewModel.kt         # Workflow orchestration
 ├── TranslatorApiService.kt  # HTTP client (cookies, refresh, chunked upload)
 ├── FileOperations.kt        # SAF zip/unzip
@@ -64,7 +65,9 @@ app/src/main/java/com/example/image_zip_downloader/
 ## UX Requirements
 
 - Default paths should be preconfigured for both the image folder picker and the unzip output directory
-  - Pickers open at `Download` (source) and `Pictures` (output) by default (`MainActivity.kt`)
+  - Source folders are chosen in the in-app picker (`FolderPickerScreen.kt`), which lists the subfolders of a saved parent folder (names/dates only, in-memory sort and search) instead of the slow system picker
+  - System pickers open at `Download` (parent folder) and `Pictures` (output) by default
+  - The picker's sort order is saved in `UserPreferences`
   - The last chosen folders are saved in `UserPreferences` and restored on launch
 - Completed jobs should be listed in the UI; tapping a job navigates to its output directory
 - Saved credentials log in automatically on launch

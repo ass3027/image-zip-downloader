@@ -17,7 +17,7 @@ object FileOperations {
 
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
             folderUri,
-            DocumentsContract.getTreeDocumentId(folderUri)
+            folderDocumentId(folderUri)
         )
         val cursor = contentResolver.query(
             childrenUri,
@@ -55,6 +55,59 @@ object FileOperations {
             }
         }
         return zipFile
+    }
+
+    data class FolderEntry(val documentId: String, val name: String, val lastModified: Long)
+
+    /**
+     * Lists the direct subfolders of a tree URI with a single metadata-only query
+     * (no thumbnails, no per-folder child counts), so hundreds of folders load quickly.
+     */
+    fun listSubfolders(context: Context, treeUri: Uri): List<FolderEntry> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            treeUri,
+            folderDocumentId(treeUri)
+        )
+        val result = mutableListOf<FolderEntry>()
+        context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            ),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(2) != DocumentsContract.Document.MIME_TYPE_DIR) continue
+                result.add(
+                    FolderEntry(
+                        documentId = c.getString(0),
+                        name = c.getString(1) ?: "",
+                        lastModified = if (c.isNull(3)) 0L else c.getLong(3)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    /** URI of a subfolder inside [treeUri], covered by the tree's persisted permission. */
+    fun childFolderUri(treeUri: Uri, documentId: String): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+
+    /**
+     * Document ID of the folder a URI points at. Works for both a picked tree URI
+     * (`tree/X`) and a document inside a tree (`tree/X/document/Y`).
+     */
+    private fun folderDocumentId(uri: Uri): String {
+        val segments = uri.pathSegments
+        return if (segments.size >= 4 && segments[0] == "tree" && segments[2] == "document") {
+            DocumentsContract.getDocumentId(uri)
+        } else {
+            DocumentsContract.getTreeDocumentId(uri)
+        }
     }
 
     fun extractZip(zipFile: File, outputDir: File) {
