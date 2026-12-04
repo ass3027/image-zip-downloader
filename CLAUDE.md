@@ -44,6 +44,7 @@ API spec is at `api-spec.md` (re-verified 2026-12-05). Base URL is `https://ichi
 - **Min SDK**: 24, Target SDK: 36
 - **Build**: Gradle 9.3.1, AGP 9.1.0, Kotlin 2.2.10, with version catalogs (`gradle/libs.versions.toml`)
 - **HTTP**: OkHttp + kotlinx.serialization
+- **Images**: Coil (`coil-compose`) for the result viewer
 - **Package**: `com.example.image_zip_downloader`
 
 ## Project Structure
@@ -52,6 +53,8 @@ API spec is at `api-spec.md` (re-verified 2026-12-05). Base URL is `https://ichi
 app/src/main/java/com/example/image_zip_downloader/
 ├── MainActivity.kt          # Compose UI (login, translation screen, job list)
 ├── FolderPickerScreen.kt    # In-app subfolder picker (sort, search, translated marks)
+├── ImageViewerScreen.kt     # In-app result viewer (RTL pager, tap left = next)
+├── NaturalOrderComparator.kt # File/folder name order shared by picker and viewer
 ├── MainViewModel.kt         # Workflow orchestration
 ├── TranslatorApiService.kt  # HTTP client (cookies, refresh, chunked upload)
 ├── FileOperations.kt        # SAF zip/unzip
@@ -69,7 +72,9 @@ app/src/main/java/com/example/image_zip_downloader/
   - System pickers open at `Download` (parent folder) and `Pictures` (output) by default
   - The picker's sort order is saved in `UserPreferences`
   - The last chosen folders are saved in `UserPreferences` and restored on launch
-- Completed jobs should be listed in the UI; tapping a job navigates to its output directory
+- Completed jobs should be listed in the UI; tapping a job opens its result in the in-app viewer (`ImageViewerScreen.kt`), and its "Folder" button opens the output directory in the system file manager
+  - The viewer sorts files by name ascending (natural order: `2.png` before `10.png`) and reads right-to-left: tap the left half or swipe right for the next page, tap the right half or swipe left for the previous page
+  - A "View Result" button appears after a translation finishes
 - Saved credentials log in automatically on launch
 
 ## Build
@@ -92,11 +97,13 @@ app/src/main/java/com/example/image_zip_downloader/
 
 Each run uses 2 images of the account's upload quota.
 
-`FolderPickerScreenTest` (instrumented, no network) checks the folder picker's UI behavior with fake data. `FolderPickerScreen` is stateless (state + callbacks); `FolderPickerRoute` wires it to `MainViewModel`. To run only this test without using quota:
+`FolderPickerScreenTest` and `ImageViewerScreenTest` (instrumented, no network) check UI behavior with fake data. The screens are stateless (state + callbacks); the `*Route` composables wire them to `MainViewModel`. To run only these tests without using quota:
 
 ```bash
-./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.image_zip_downloader.FolderPickerScreenTest
+./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.example.image_zip_downloader.FolderPickerScreenTest,com.example.image_zip_downloader.ImageViewerScreenTest"
 ```
+
+JVM unit tests (`./gradlew :app:testDebugUnitTest`) cover the file-name order.
 
 Android 15+ devices need Espresso 3.7.0 or later. Older versions fail with `NoSuchMethodException: InputManager.getInstance`.
 

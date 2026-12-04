@@ -93,6 +93,37 @@ object FileOperations {
         return result
     }
 
+    /**
+     * Image files directly inside a folder (tree or tree-document URI), sorted by
+     * file name ascending in natural order ("2.png" before "10.png").
+     */
+    fun listImages(context: Context, folderUri: Uri): List<Uri> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            folderUri,
+            folderDocumentId(folderUri)
+        )
+        val images = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            ),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val mimeType = c.getString(2) ?: ""
+                if (mimeType.startsWith("image/")) {
+                    images.add(c.getString(0) to (c.getString(1) ?: ""))
+                }
+            }
+        }
+        return images
+            .sortedWith(compareBy(NaturalOrderComparator) { it.second })
+            .map { (docId, _) -> DocumentsContract.buildDocumentUriUsingTree(folderUri, docId) }
+    }
+
     /** URI of a subfolder inside [treeUri], covered by the tree's persisted permission. */
     fun childFolderUri(treeUri: Uri, documentId: String): Uri =
         DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)

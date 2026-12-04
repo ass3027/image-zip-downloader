@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity() {
 fun MainScreen(modifier: Modifier = Modifier, viewModel: MainViewModel = viewModel()) {
     if (!viewModel.isLoggedIn) {
         LoginScreen(viewModel = viewModel, modifier = modifier)
+    } else if (viewModel.showViewer) {
+        ImageViewerRoute(viewModel = viewModel, modifier = modifier)
     } else if (viewModel.showFolderPicker) {
         FolderPickerRoute(viewModel = viewModel, modifier = modifier)
     } else {
@@ -240,6 +243,19 @@ fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
             }
         }
 
+        // Open the just-finished result in the viewer
+        viewModel.lastCompletedJob?.let { job ->
+            if (!viewModel.isProcessing) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { viewModel.openViewer(job) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("View Result")
+                }
+            }
+        }
+
         // Error
         viewModel.errorMessage?.let { error ->
             Spacer(modifier = Modifier.height(12.dp))
@@ -262,38 +278,49 @@ fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clickable {
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(
-                                            Uri.parse(job.outputPath),
-                                            "vnd.android.document/directory"
-                                        )
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "No file manager available to open directory",
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
+                            .clickable { viewModel.openViewer(job) }
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(job.folderName, style = MaterialTheme.typography.bodyLarge)
-                            val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                                .format(Date(job.createdAt))
-                            Text(
-                                "$dateStr  |  ${job.status}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Text(job.folderName, style = MaterialTheme.typography.bodyLarge)
+                                val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                                    .format(Date(job.createdAt))
+                                Text(
+                                    "$dateStr  |  ${job.status}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            TextButton(onClick = { openInFileManager(context, job.outputPath) }) {
+                                Text("Folder")
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun openInFileManager(context: android.content.Context, outputPath: String) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(outputPath), "vnd.android.document/directory")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        android.widget.Toast.makeText(
+            context,
+            "No file manager available to open directory",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
     }
 }
 

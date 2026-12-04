@@ -50,6 +50,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var isLoadingFolders by mutableStateOf(false)
     var folderError by mutableStateOf<String?>(null)
 
+    // In-app image viewer
+    var showViewer by mutableStateOf(false)
+    var viewerTitle by mutableStateOf("")
+    var viewerImages by mutableStateOf(listOf<Uri>())
+    var isLoadingViewer by mutableStateOf(false)
+    var viewerError by mutableStateOf<String?>(null)
+
+    /** Job finished in this session, offered as "View Result" on the main screen. */
+    var lastCompletedJob by mutableStateOf<Job?>(null)
+
     init {
         jobs = jobRepository.getJobs()
 
@@ -131,6 +141,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showFolderPicker = false
     }
 
+    fun openViewer(job: Job) {
+        showViewer = true
+        viewerTitle = job.folderName
+        viewerImages = emptyList()
+        viewerError = null
+        viewModelScope.launch {
+            isLoadingViewer = true
+            try {
+                viewerImages = withContext(Dispatchers.IO) {
+                    FileOperations.listImages(getApplication(), Uri.parse(job.outputPath))
+                }
+            } catch (e: Exception) {
+                // Usually the output folder was moved/deleted or its permission revoked
+                viewerError = "Failed to open result: ${e.message}"
+            } finally {
+                isLoadingViewer = false
+            }
+        }
+    }
+
+    fun closeViewer() {
+        showViewer = false
+        viewerImages = emptyList()
+    }
+
     fun setOutputDir(uri: Uri, name: String) {
         outputDirUri = uri
         outputDirName = name
@@ -167,6 +202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isProcessing = true
             errorMessage = null
+            lastCompletedJob = null
             try {
                 // Step 1: Zip
                 currentStatus = "Zipping images..."
@@ -232,6 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 jobRepository.saveJob(job)
                 jobs = jobRepository.getJobs()
+                lastCompletedJob = job
 
                 currentStatus = if (isPartial) {
                     "Done (partial: ${statusResponse.translatedImageCount}/${statusResponse.totalImageCount})"
