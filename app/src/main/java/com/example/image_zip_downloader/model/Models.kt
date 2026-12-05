@@ -104,6 +104,28 @@ data class JobStatusResponse(
     val isFinished: Boolean
         get() = status == STATUS_COMPLETE || status == STATUS_PARTIAL || status == STATUS_ERROR
 
+    /**
+     * In-progress label, worded like ichigo.moe's upload page. The server does not count
+     * translated images until the very end, so each phase shows the counter that moves:
+     * context pages while building context, words (tokens) while translating.
+     */
+    val progressLabel: String
+        get() = when (status) {
+            "processing" -> "Processing $translatedImageCount/$totalImageCount"
+            "building-context" -> "Building context + glossary $contextPageCount/$totalImageCount"
+            "translating" -> "Translating (${String.format(java.util.Locale.US, "%,d", translationTokenCount)} words)"
+            "overlaying" -> "Overlaying translations $translatedImageCount/$totalImageCount"
+            else -> "Waiting"
+        }
+
+    /** Determinate progress (current to total) for the phase, or null when only words move. */
+    val progressCount: Pair<Int, Int>?
+        get() = when (status) {
+            "processing", "overlaying" -> translatedImageCount to totalImageCount
+            "building-context" -> contextPageCount to totalImageCount
+            else -> null
+        }?.takeIf { it.second > 0 }
+
     companion object {
         const val STATUS_COMPLETE = "complete"
         const val STATUS_PARTIAL = "partial-complete"

@@ -86,7 +86,7 @@ class FakeFileStore(private val cacheDir: File) : FileStore {
 class FakeNotifier : TranslationNotifier {
     override fun start(folderName: String) = Unit
     var completions = mutableListOf<String>()
-    override fun showProgress(current: Int, total: Int, folderName: String) = Unit
+    override fun showProgress(folderName: String, label: String, progress: Pair<Int, Int>?) = Unit
     override fun showCompletion(folderName: String) {
         completions.add(folderName)
     }

@@ -40,21 +40,22 @@ class NotificationHelper(context: Context) : TranslationNotifier {
         TranslationService.start(appContext, folderName)
     }
 
-    /** Progress notification; also the foreground notification of [TranslationService]. */
-    fun buildProgress(current: Int, total: Int, folderName: String): Notification =
+    /**
+     * Progress notification; also the foreground notification of [TranslationService].
+     * [progress] is current to total, or null for an indeterminate bar.
+     */
+    fun buildProgress(folderName: String, label: String?, progress: Pair<Int, Int>?): Notification =
         NotificationCompat.Builder(appContext, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(
-                if (total > 0) "Translating: $folderName ($current / $total)"
-                else "Translating: $folderName"
-            )
-            .setProgress(total, current, total == 0)
+            .setContentTitle("Translating: $folderName")
+            .setContentText(label)
+            .setProgress(progress?.second ?: 0, progress?.first ?: 0, progress == null)
             .setOngoing(true)
             .setSilent(true)
             .build()
 
-    override fun showProgress(current: Int, total: Int, folderName: String) {
-        notificationManager.notify(NOTIFICATION_ID_PROGRESS, buildProgress(current, total, folderName))
+    override fun showProgress(folderName: String, label: String, progress: Pair<Int, Int>?) {
+        notificationManager.notify(NOTIFICATION_ID_PROGRESS, buildProgress(folderName, label, progress))
     }
 
     override fun showCompletion(folderName: String) {

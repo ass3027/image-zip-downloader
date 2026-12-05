@@ -108,6 +108,19 @@ Response (shape confirmed by the E2E test decoding it):
 
 Status transitions seen in this run: `translating(0/2)` → `complete(2/2)`, about 30 s.
 
+### Progress display (what the site shows per status)
+
+`translatedImageCount` stays at 0 through `building-context` and `translating`, so it is not a progress counter on its own. The upload page (checked in its bundled JS on 2026-12-05) shows a different counter for each phase:
+
+| status | Site text (en / ko) | Counter |
+|---|---|---|
+| `processing` | Processing / 처리 중 | `translatedImageCount/totalImageCount` |
+| `building-context` | Building context + glossary / 컨텍스트 + 용어집 구축 중 | `contextPageCount/totalImageCount` |
+| `translating` | Translating (N words) / 번역 중 (N 단어) | `translationTokenCount`, no total |
+| `overlaying` | Overlaying translations / 번역문 삽입 중 | `translatedImageCount/totalImageCount` |
+
+A 4-image run (2026-12-05): `building-context` ctx 2/4 → `translating` tokens 40 → 1,620 (about 30 s, translated stays 0/4) → `overlaying` 3/4 → `complete` 4/4. The app's `JobStatusResponse.progressLabel` follows this table.
+
 ### Response (in progress)
 ```json
 {

@@ -44,7 +44,8 @@ interface FileStore {
  */
 interface TranslationNotifier {
     fun start(folderName: String)
-    fun showProgress(current: Int, total: Int, folderName: String)
+    /** [progress] is current to total, or null for an indeterminate bar. */
+    fun showProgress(folderName: String, label: String, progress: Pair<Int, Int>?)
     fun showCompletion(folderName: String)
     fun cancel()
 }

@@ -361,8 +361,8 @@ class MainViewModel(
                 // Step 4: Poll until the job reaches a terminal status
                 var statusResponse = uploadResponse
                 while (!statusResponse.isFinished) {
-                    currentStatus = "Translating (${statusResponse.translatedImageCount}/${statusResponse.totalImageCount})..."
-                    notificationHelper.showProgress(statusResponse.translatedImageCount, statusResponse.totalImageCount, selectedFolderName)
+                    currentStatus = "${statusResponse.progressLabel}..."
+                    notificationHelper.showProgress(selectedFolderName, statusResponse.progressLabel, statusResponse.progressCount)
                     delay(pollIntervalMs)
                     statusResponse = withContext(ioDispatcher) { apiService.getStatus(jobId) }
                 }

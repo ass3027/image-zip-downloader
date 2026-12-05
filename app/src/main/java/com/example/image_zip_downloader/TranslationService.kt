@@ -28,7 +28,7 @@ class TranslationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val folderName = intent?.getStringExtra(EXTRA_FOLDER_NAME).orEmpty()
-        val notification: Notification = NotificationHelper(this).buildProgress(0, 0, folderName)
+        val notification: Notification = NotificationHelper(this).buildProgress(folderName, null, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NotificationHelper.NOTIFICATION_ID_PROGRESS,
