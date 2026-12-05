@@ -1,5 +1,6 @@
 package com.example.image_zip_downloader
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -15,7 +16,7 @@ class NotificationHelper(context: Context) : TranslationNotifier {
     companion object {
         private const val CHANNEL_PROGRESS = "translation_progress"
         private const val CHANNEL_COMPLETE = "translation_complete"
-        private const val NOTIFICATION_ID_PROGRESS = 1
+        const val NOTIFICATION_ID_PROGRESS = 1
         private const val NOTIFICATION_ID_COMPLETE = 2
     }
 
@@ -35,18 +36,29 @@ class NotificationHelper(context: Context) : TranslationNotifier {
         }
     }
 
-    override fun showProgress(current: Int, total: Int, folderName: String) {
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_PROGRESS)
+    override fun start(folderName: String) {
+        TranslationService.start(appContext, folderName)
+    }
+
+    /** Progress notification; also the foreground notification of [TranslationService]. */
+    fun buildProgress(current: Int, total: Int, folderName: String): Notification =
+        NotificationCompat.Builder(appContext, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Translating: $folderName ($current / $total)")
-            .setProgress(total, current, false)
+            .setContentTitle(
+                if (total > 0) "Translating: $folderName ($current / $total)"
+                else "Translating: $folderName"
+            )
+            .setProgress(total, current, total == 0)
             .setOngoing(true)
             .setSilent(true)
             .build()
-        notificationManager.notify(NOTIFICATION_ID_PROGRESS, notification)
+
+    override fun showProgress(current: Int, total: Int, folderName: String) {
+        notificationManager.notify(NOTIFICATION_ID_PROGRESS, buildProgress(current, total, folderName))
     }
 
     override fun showCompletion(folderName: String) {
+        TranslationService.stop(appContext)
         notificationManager.cancel(NOTIFICATION_ID_PROGRESS)
         val notification = NotificationCompat.Builder(appContext, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -60,6 +72,7 @@ class NotificationHelper(context: Context) : TranslationNotifier {
     }
 
     override fun cancel() {
+        TranslationService.stop(appContext)
         notificationManager.cancel(NOTIFICATION_ID_PROGRESS)
     }
 }

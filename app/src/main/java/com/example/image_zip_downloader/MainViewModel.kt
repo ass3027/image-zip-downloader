@@ -334,6 +334,9 @@ class MainViewModel(
             errorMessage = null
             lastCompletedJob = null
             try {
+                // Run as a foreground service so the network stays available in the background
+                notificationHelper.start(selectedFolderName)
+
                 // Step 1: Zip
                 currentStatus = "Zipping images..."
                 val zipFile = withContext(ioDispatcher) {

@@ -38,8 +38,12 @@ interface FileStore {
     fun deleteFile(file: File)
 }
 
-/** Progress/completion alerts. Implemented by [NotificationHelper]. */
+/**
+ * Progress/completion alerts. Implemented by [NotificationHelper], which also keeps
+ * the app in the foreground (network access) from [start] until [showCompletion] or [cancel].
+ */
 interface TranslationNotifier {
+    fun start(folderName: String)
     fun showProgress(current: Int, total: Int, folderName: String)
     fun showCompletion(folderName: String)
     fun cancel()
