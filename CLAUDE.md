@@ -63,6 +63,7 @@ app/src/main/java/com/example/image_zip_downloader/
 ├── JobRepository.kt         # Completed job history (SharedPreferences)
 ├── UserPreferences.kt       # Credentials, folders, fingerprint/clientUuid
 ├── NotificationHelper.kt    # Progress/completion notifications
+├── UpdateChecker.kt         # In-app update from GitHub Releases (check on launch, download APK, system installer)
 ├── model/Models.kt          # API DTOs
 ├── ui/theme/                # Compose theme (Color, Type, Theme)
 ```
@@ -119,4 +120,6 @@ Android 15+ devices need Espresso 3.7.0 or later. Older versions fail with `NoSu
 
 ## Release
 
-`release.sh` builds the signed release APK, tags `v<versionName>`, pushes the tag, and creates a GitHub release with `gh`. Signing reads `keystore.properties` (git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bump `versionName` in `app/build.gradle.kts` before releasing.
+`release.sh` builds the signed release APK, tags `v<versionName>`, pushes the tag, and creates a GitHub release with `gh`. Signing reads `keystore.properties` (git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Bump `versionName` and `versionCode` in `app/build.gradle.kts` before releasing; `release.sh` refuses a `versionCode` that is not above the last tag's.
+
+The app checks `releases/latest` of `ass3027/image-zip-downloader` on launch. A newer tag with an `.apk` asset shows an update dialog, downloads the APK into `cache/updates/`, and opens the system installer through `FileProvider` (`REQUEST_INSTALL_PACKAGES`). Updates only install over a build signed with the same keystore.

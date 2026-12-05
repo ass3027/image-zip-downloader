@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ImagezipdownloaderTheme {
                 MainScreen(modifier = Modifier.fillMaxSize())
+                UpdatePrompt()
             }
         }
     }
