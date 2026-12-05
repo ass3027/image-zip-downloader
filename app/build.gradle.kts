@@ -42,8 +42,8 @@ android {
         applicationId = "com.example.image_zip_downloader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.4.1"
+        versionCode = 5
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         e2eProperties.getProperty("email")?.let { testInstrumentationRunnerArguments["email"] = it }
