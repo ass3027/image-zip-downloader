@@ -101,7 +101,7 @@ app/src/main/java/com/example/image_zip_downloader/
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Each run uses 2 images of the account's upload quota.
+Each run uses 4 images of the account's upload quota. It also checks the result download's progress reporting and logs the Content-Length under the `TranslationE2E` logcat tag.
 
 UI tests (instrumented, no network, no quota):
 

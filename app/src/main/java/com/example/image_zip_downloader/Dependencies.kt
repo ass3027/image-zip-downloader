@@ -25,7 +25,12 @@ interface TranslatorApi {
         onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
     ): JobStatusResponse
     fun getStatus(jobId: String): JobStatusResponse
-    fun download(jobId: String, dest: File)
+    /** [onProgress] gets the bytes received so far and the Content-Length, or -1 when unknown. */
+    fun download(
+        jobId: String,
+        dest: File,
+        onProgress: (received: Long, total: Long) -> Unit = { _, _ -> }
+    )
 }
 
 /** Folder and file access through SAF URIs. Implemented by [SafFileStore]. */

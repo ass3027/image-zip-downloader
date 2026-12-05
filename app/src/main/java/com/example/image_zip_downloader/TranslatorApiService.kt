@@ -183,7 +183,7 @@ class TranslatorApiService(
         return execute(Request.Builder().url(u).get().build(), JobStatusResponse.serializer())
     }
 
-    override fun download(jobId: String, dest: File) {
+    override fun download(jobId: String, dest: File, onProgress: (received: Long, total: Long) -> Unit) {
         val u = baseUrl.newBuilder().addPathSegments("translate/as-reader-format/download")
             .addQueryParameter("jobId", jobId).build()
         client.newCall(Request.Builder().url(u).get().build()).execute().use { response ->
@@ -191,7 +191,21 @@ class TranslatorApiService(
                 throw ApiException(response.code, "Download failed (${response.code})")
             }
             val body = response.body ?: throw IOException("Empty download response")
-            dest.outputStream().use { out -> body.byteStream().copyTo(out) }
+            val total = body.contentLength() // -1 when the server streams without Content-Length
+            var received = 0L
+            onProgress(received, total)
+            body.byteStream().use { input ->
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(DEFAULT_BUFFER_SIZE * 8)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        received += n
+                        onProgress(received, total)
+                    }
+                }
+            }
         }
     }
 

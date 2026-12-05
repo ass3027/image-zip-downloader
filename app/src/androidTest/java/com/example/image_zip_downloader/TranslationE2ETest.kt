@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.image_zip_downloader.model.JobStatusResponse
@@ -36,8 +37,10 @@ class TranslationE2ETest {
     fun fullTranslationWorkflow() {
         // 1. Generate test PNGs
         imageDir.mkdirs()
-        createTestPng(File(imageDir, "test_page_01.png"), Color.RED, "Page 1")
-        createTestPng(File(imageDir, "test_page_02.png"), Color.BLUE, "Page 2")
+        val colors = listOf(Color.RED, Color.BLUE, Color.rgb(0, 128, 0), Color.MAGENTA)
+        colors.forEachIndexed { i, color ->
+            createTestPng(File(imageDir, "test_page_0${i + 1}.png"), color, "Page ${i + 1}")
+        }
 
         // 2. Zip the images manually (not using SAF-based zipFolder)
         val zipFile = File(tempDir, "test_upload.zip")
@@ -75,7 +78,7 @@ class TranslationE2ETest {
         assertEquals("Whole file should be acknowledged", zipFile.length(), lastSent)
         val jobId = uploadResponse.jobId
         assertTrue("Job ID should not be empty", jobId.isNotEmpty())
-        assertEquals("Total image count", 2, uploadResponse.totalImageCount)
+        assertEquals("Total image count", IMAGE_COUNT, uploadResponse.totalImageCount)
 
         // 6. Poll until a terminal status (timeout: 180 seconds)
         val timeoutMs = 180_000L
@@ -89,12 +92,25 @@ class TranslationE2ETest {
             statusResponse = apiService.getStatus(jobId)
         }
         assertEquals("Job should complete", JobStatusResponse.STATUS_COMPLETE, statusResponse.status)
-        assertEquals(2, statusResponse.translatedImageCount)
+        assertEquals(IMAGE_COUNT, statusResponse.translatedImageCount)
 
         // 7. Download the result zip
         val downloadedZip = File(tempDir, "result.zip")
-        apiService.download(jobId, downloadedZip)
+        var lastReceived = -1L
+        var contentLength = 0L
+        val labels = mutableListOf<String>()
+        apiService.download(jobId, downloadedZip) { received, total ->
+            lastReceived = received
+            contentLength = total
+            DownloadProgress.of(received, total, zipFile.length())?.label?.let {
+                if (labels.lastOrNull() != it) labels.add(it)
+            }
+        }
+        Log.i(TAG, "upload=${zipFile.length()} B, download=${downloadedZip.length()} B, Content-Length=$contentLength")
+        Log.i(TAG, "progress: ${labels.joinToString(" -> ")}")
         assertTrue("Downloaded zip should not be empty", downloadedZip.length() > 0)
+        assertEquals("Progress should reach the whole file", downloadedZip.length(), lastReceived)
+        assertTrue("Progress should be reported", labels.isNotEmpty())
 
         // 8. Extract to output directory
         outputDir.mkdirs()
@@ -106,6 +122,11 @@ class TranslationE2ETest {
         outputFiles.forEach { file ->
             assertTrue("${file.name} should not be empty", file.length() > 0)
         }
+    }
+
+    companion object {
+        private const val TAG = "TranslationE2E"
+        private const val IMAGE_COUNT = 4
     }
 
     private fun createTestPng(file: File, bgColor: Int, label: String) {

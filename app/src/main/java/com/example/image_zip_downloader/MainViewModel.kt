@@ -375,7 +375,18 @@ class MainViewModel(
                 currentStatus = "Downloading result..."
                 val downloadedZip = withContext(ioDispatcher) {
                     val file = File(cacheDir, "result_$jobId.zip")
-                    apiService.download(jobId, file)
+                    val estimatedTotal = zipFile.length()
+                    var lastShown: DownloadProgress? = null
+                    apiService.download(jobId, file) { received, total ->
+                        val progress = DownloadProgress.of(received, total, estimatedTotal)
+                        if (progress != null && progress != lastShown) {
+                            lastShown = progress
+                            currentStatus = "${progress.label}..."
+                            notificationHelper.showProgress(
+                                selectedFolderName, progress.label, progress.percent to 100
+                            )
+                        }
+                    }
                     file
                 }
 

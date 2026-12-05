@@ -45,9 +45,10 @@ class FakeTranslatorApi : TranslatorApi {
 
     override fun getStatus(jobId: String) = uploadResult
 
-    override fun download(jobId: String, dest: File) {
+    override fun download(jobId: String, dest: File, onProgress: (received: Long, total: Long) -> Unit) {
         downloads.add(jobId)
         dest.writeBytes(ByteArray(0))
+        onProgress(0, -1)
     }
 }
 
