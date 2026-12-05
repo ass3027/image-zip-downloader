@@ -68,6 +68,27 @@ class MainViewModel(
     /** Job finished in this session, offered as "View Result" on the main screen. */
     var lastCompletedJob by mutableStateOf<Job?>(null)
 
+    // Bottom navigation
+    var selectedTab by mutableStateOf(MainTab.TRANSLATE)
+
+    // Viewer tab: folder browser rooted at the output directory (or a folder chosen
+    // for this session). [browseStack] holds the folders entered below the root.
+    var viewerRootOverride by mutableStateOf<Pair<Uri, String>?>(null)
+    var browseStack by mutableStateOf(listOf<Pair<Uri, String>>())
+    var browseFolders by mutableStateOf(listOf<FileOperations.FolderEntry>())
+    var browseImages by mutableStateOf(listOf<Uri>())
+    var isLoadingBrowse by mutableStateOf(false)
+    var browseError by mutableStateOf<String?>(null)
+    private var browseJob: kotlinx.coroutines.Job? = null
+
+    /** Root of the viewer tab: the chosen folder, otherwise the translation output directory. */
+    val viewerRoot: Pair<Uri, String>?
+        get() = viewerRootOverride ?: outputDirUri?.let { it to outputDirName }
+
+    /** Folder the viewer tab currently shows. */
+    val browseCurrent: Pair<Uri, String>?
+        get() = browseStack.lastOrNull() ?: viewerRoot
+
     init {
         jobs = jobRepository.getJobs()
 
@@ -149,16 +170,116 @@ class MainViewModel(
         showFolderPicker = false
     }
 
-    fun openViewer(job: Job) {
+    fun selectTab(tab: MainTab) {
+        selectedTab = tab
+        if (tab == MainTab.VIEWER) loadBrowse()
+    }
+
+    fun setViewerRoot(uri: Uri, name: String) {
+        viewerRootOverride = uri to name
+        browseStack = emptyList()
+        loadBrowse()
+    }
+
+    /** Goes back to browsing the translation output directory. */
+    fun resetViewerRoot() {
+        viewerRootOverride = null
+        browseStack = emptyList()
+        loadBrowse()
+    }
+
+    /** Lists the subfolders and images of [browseCurrent]. */
+    fun loadBrowse() {
+        val (folderUri, _) = browseCurrent ?: run {
+            browseFolders = emptyList()
+            browseImages = emptyList()
+            return
+        }
+        browseJob?.cancel()
+        browseJob = viewModelScope.launch {
+            isLoadingBrowse = true
+            browseError = null
+            try {
+                val (folders, images) = withContext(ioDispatcher) {
+                    fileStore.listSubfolders(folderUri) to fileStore.listImages(folderUri)
+                }
+                browseFolders = folders
+                browseImages = images
+            } catch (e: Exception) {
+                browseError = "Failed to read folder: ${e.message}"
+                browseFolders = emptyList()
+                browseImages = emptyList()
+            } finally {
+                isLoadingBrowse = false
+            }
+        }
+    }
+
+    /**
+     * Opens a subfolder of the current browse folder. A folder of images with no
+     * subfolders (a translation result) goes straight to the viewer; otherwise the
+     * browser steps into it.
+     */
+    fun openBrowseFolder(entry: FileOperations.FolderEntry) {
+        val (rootUri, _) = viewerRoot ?: return
+        val uri = fileStore.childFolderUri(rootUri, entry.documentId)
+        viewModelScope.launch {
+            isLoadingBrowse = true
+            browseError = null
+            try {
+                val (folders, images) = withContext(ioDispatcher) {
+                    fileStore.listSubfolders(uri) to fileStore.listImages(uri)
+                }
+                if (folders.isEmpty() && images.isNotEmpty()) {
+                    showImages(entry.name, images)
+                } else {
+                    browseJob?.cancel()
+                    browseStack = browseStack + (uri to entry.name)
+                    browseFolders = folders
+                    browseImages = images
+                }
+            } catch (e: Exception) {
+                browseError = "Failed to read folder: ${e.message}"
+            } finally {
+                isLoadingBrowse = false
+            }
+        }
+    }
+
+    /** Leaves the current browse folder; returns false when already at the root. */
+    fun browseUp(): Boolean {
+        if (browseStack.isEmpty()) return false
+        browseStack = browseStack.dropLast(1)
+        loadBrowse()
+        return true
+    }
+
+    /** Opens the images of the current browse folder in the viewer. */
+    fun viewBrowseImages() {
+        val (_, name) = browseCurrent ?: return
+        showImages(name, browseImages)
+    }
+
+    private fun showImages(title: String, images: List<Uri>) {
+        viewerTitle = title
+        viewerImages = images
+        viewerError = null
+        isLoadingViewer = false
         showViewer = true
-        viewerTitle = job.folderName
+    }
+
+    fun openViewer(job: Job) = openViewer(Uri.parse(job.outputPath), job.folderName)
+
+    fun openViewer(folderUri: Uri, title: String) {
+        showViewer = true
+        viewerTitle = title
         viewerImages = emptyList()
         viewerError = null
         viewModelScope.launch {
             isLoadingViewer = true
             try {
                 viewerImages = withContext(ioDispatcher) {
-                    fileStore.listImages(Uri.parse(job.outputPath))
+                    fileStore.listImages(folderUri)
                 }
             } catch (e: Exception) {
                 // Usually the output folder was moved/deleted or its permission revoked
@@ -178,6 +299,7 @@ class MainViewModel(
         outputDirUri = uri
         outputDirName = name
         userPrefs.saveOutputDir(uri.toString(), name)
+        if (viewerRootOverride == null) browseStack = emptyList()
     }
 
     fun login() {
@@ -324,3 +446,6 @@ class MainViewModel(
         private const val POLL_INTERVAL_MS = 3000L
     }
 }
+
+/** Bottom navigation destinations of the logged-in app. */
+enum class MainTab { TRANSLATE, VIEWER }

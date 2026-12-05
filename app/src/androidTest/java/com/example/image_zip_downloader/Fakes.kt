@@ -53,7 +53,10 @@ class FakeTranslatorApi : TranslatorApi {
 
 /** In-memory folders and images keyed by URI string. */
 class FakeFileStore(private val cacheDir: File) : FileStore {
+    /** Subfolders of any picked tree root (a URI without `/document/`). */
     var subfolders = listOf<FileOperations.FolderEntry>()
+    /** Subfolders of folders inside a tree, keyed by URI string; missing means none. */
+    val subfoldersByFolder = mutableMapOf<String, List<FileOperations.FolderEntry>>()
     val imagesByFolder = mutableMapOf<String, List<Uri>>()
     var extractedOutputPath = "content://fake/output/result"
     val zippedFolders = mutableListOf<Uri>()
@@ -66,7 +69,9 @@ class FakeFileStore(private val cacheDir: File) : FileStore {
     override fun extractZipToUri(zipFile: File, outputDirUri: Uri, folderName: String) =
         extractedOutputPath
 
-    override fun listSubfolders(treeUri: Uri) = subfolders
+    override fun listSubfolders(treeUri: Uri) =
+        subfoldersByFolder[treeUri.toString()]
+            ?: if ("/document/" in treeUri.toString()) emptyList() else subfolders
 
     override fun listImages(folderUri: Uri) = imagesByFolder[folderUri.toString()] ?: emptyList()
 

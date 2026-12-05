@@ -226,6 +226,68 @@ class MainScreenTest {
         assertEquals(emptyList<Job>(), jobRepository.getJobs())
     }
 
+    // ---- viewer tab ----
+
+    @Test
+    fun viewerTab_listsOutputFolders_andOpensResult() {
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        fileStore.subfolders = listOf(
+            FileOperations.FolderEntry("old", "Old Result", 1L),
+            FileOperations.FolderEntry("new", "New Result", 2L)
+        )
+        fileStore.imagesByFolder["content://fake/tree/output/document/new"] = fakeImages("1.png", "2.png")
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("뷰어").performClick()
+
+        waitForText("New Result")
+        composeRule.onNodeWithText("Pictures").assertIsDisplayed()
+        composeRule.onNodeWithText("New Result").performClick()
+
+        waitForText("1 / 2")
+        composeRule.onNodeWithText("뷰어").assertDoesNotExist()
+
+        composeRule.onNodeWithText("< Back").performClick()
+        composeRule.onNodeWithText("Old Result").assertIsDisplayed()
+        composeRule.onNodeWithText("뷰어").assertIsDisplayed()
+    }
+
+    @Test
+    fun viewerTab_entersNestedFolder_andGoesUp() {
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        fileStore.subfolders = listOf(FileOperations.FolderEntry("series", "Series", 1L))
+        fileStore.subfoldersByFolder["content://fake/tree/output/document/series"] =
+            listOf(FileOperations.FolderEntry("ch1", "Chapter 1", 1L))
+        fileStore.imagesByFolder["content://fake/tree/output/document/ch1"] = fakeImages("1.png")
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("뷰어").performClick()
+        waitForText("Series")
+        composeRule.onNodeWithText("Series").performClick()
+
+        waitForText("Chapter 1")
+        composeRule.onNodeWithText("Chapter 1").performClick()
+        waitForText("1 / 1")
+
+        composeRule.onNodeWithText("< Back").performClick()
+        composeRule.onNodeWithText("Chapter 1").assertIsDisplayed()
+
+        composeRule.onNodeWithText("< Up").performClick()
+        waitForText("Series")
+        composeRule.onNodeWithText("< Up").assertDoesNotExist()
+    }
+
+    @Test
+    fun viewerTab_withoutOutputDir_asksForFolder() {
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("뷰어").performClick()
+
+        waitForText("Set the output directory", substring = true)
+        composeRule.onNodeWithText("번역").performClick()
+        composeRule.onNodeWithText("Start Translation").assertIsDisplayed()
+    }
+
     companion object {
         private const val PREFS = "test_user_prefs"
         private const val JOBS = "test_jobs"

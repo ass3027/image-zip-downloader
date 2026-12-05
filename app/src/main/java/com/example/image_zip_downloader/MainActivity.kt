@@ -26,7 +26,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,9 +63,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             ImagezipdownloaderTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    MainScreen(modifier = Modifier.padding(innerPadding))
-                }
+                MainScreen(modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -70,14 +74,48 @@ fun MainScreen(
     modifier: Modifier = Modifier,
     viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
 ) {
-    if (!viewModel.isLoggedIn) {
-        LoginScreen(viewModel = viewModel, modifier = modifier)
-    } else if (viewModel.showViewer) {
-        ImageViewerRoute(viewModel = viewModel, modifier = modifier)
-    } else if (viewModel.showFolderPicker) {
-        FolderPickerRoute(viewModel = viewModel, modifier = modifier)
-    } else {
-        TranslationScreen(viewModel = viewModel, modifier = modifier)
+    // The bottom bar is hidden on the full-screen sub-screens (image viewer, folder picker)
+    val showBottomBar = viewModel.isLoggedIn && !viewModel.showViewer && !viewModel.showFolderPicker
+    Scaffold(
+        modifier = modifier,
+        bottomBar = {
+            if (showBottomBar) {
+                MainNavigationBar(
+                    selected = viewModel.selectedTab,
+                    onSelect = viewModel::selectTab
+                )
+            }
+        }
+    ) { innerPadding ->
+        val contentModifier = Modifier.padding(innerPadding)
+        if (!viewModel.isLoggedIn) {
+            LoginScreen(viewModel = viewModel, modifier = contentModifier)
+        } else if (viewModel.showViewer) {
+            ImageViewerRoute(viewModel = viewModel, modifier = contentModifier)
+        } else if (viewModel.showFolderPicker) {
+            FolderPickerRoute(viewModel = viewModel, modifier = contentModifier)
+        } else when (viewModel.selectedTab) {
+            MainTab.TRANSLATE -> TranslationScreen(viewModel = viewModel, modifier = contentModifier)
+            MainTab.VIEWER -> ViewerBrowserRoute(viewModel = viewModel, modifier = contentModifier)
+        }
+    }
+}
+
+@Composable
+fun MainNavigationBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
+    NavigationBar {
+        NavigationBarItem(
+            selected = selected == MainTab.TRANSLATE,
+            onClick = { onSelect(MainTab.TRANSLATE) },
+            icon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
+            label = { Text("번역") }
+        )
+        NavigationBarItem(
+            selected = selected == MainTab.VIEWER,
+            onClick = { onSelect(MainTab.VIEWER) },
+            icon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+            label = { Text("뷰어") }
+        )
     }
 }
 

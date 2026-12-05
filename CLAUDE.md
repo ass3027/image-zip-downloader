@@ -51,9 +51,10 @@ API spec is at `api-spec.md` (re-verified 2026-12-05). Base URL is `https://ichi
 
 ```
 app/src/main/java/com/example/image_zip_downloader/
-├── MainActivity.kt          # Compose UI (login, translation screen, job list)
+├── MainActivity.kt          # Compose UI (login, bottom nav "번역"/"뷰어", translation screen, job list)
 ├── FolderPickerScreen.kt    # In-app subfolder picker (sort, search, translated marks)
 ├── ImageViewerScreen.kt     # In-app result viewer (RTL pager, tap left = next)
+├── ViewerBrowserScreen.kt   # "뷰어" tab: browses result folders under the output directory
 ├── NaturalOrderComparator.kt # File/folder name order shared by picker and viewer
 ├── MainViewModel.kt         # Workflow orchestration (dependencies injected; app uses MainViewModel.Factory)
 ├── Dependencies.kt          # TranslatorApi / FileStore / TranslationNotifier interfaces + SafFileStore
@@ -73,6 +74,9 @@ app/src/main/java/com/example/image_zip_downloader/
   - System pickers open at `Download` (parent folder) and `Pictures` (output) by default
   - The picker's sort order is saved in `UserPreferences`
   - The last chosen folders are saved in `UserPreferences` and restored on launch
+- A bottom navigation bar switches between "번역" (translation screen) and "뷰어" (viewer tab); it is hidden on the full-screen image viewer and folder picker
+  - The viewer tab browses the translation output directory by default (newest first, search, nested folders with "< Up"); "Change" picks another folder for the session, "Output" returns to the output directory
+  - Tapping a folder of images with no subfolders opens it in the image viewer; otherwise the tab steps into it
 - Completed jobs should be listed in the UI; tapping a job opens its result in the in-app viewer (`ImageViewerScreen.kt`), and its "Folder" button opens the output directory in the system file manager
   - The viewer sorts files by name ascending (natural order: `2.png` before `10.png`) and reads right-to-left: tap the left half or swipe right for the next page, tap the right half or swipe left for the previous page
   - A "View Result" button appears after a translation finishes
@@ -101,7 +105,7 @@ Each run uses 2 images of the account's upload quota.
 UI tests (instrumented, no network, no quota):
 
 - `FolderPickerScreenTest`, `ImageViewerScreenTest`: the screens are stateless (state + callbacks), and the `*Route` composables wire them to `MainViewModel`
-- `MainScreenTest`: the real `MainScreen` + `MainViewModel` with fakes from `androidTest/.../Fakes.kt` (login, picker, translation run, job history, viewer). It uses separate SharedPreferences files (`test_user_prefs`, `test_jobs`)
+- `MainScreenTest`: the real `MainScreen` + `MainViewModel` with fakes from `androidTest/.../Fakes.kt` (login, picker, translation run, job history, viewer, viewer tab). It uses separate SharedPreferences files (`test_user_prefs`, `test_jobs`)
 
 To run them without the E2E test:
 
