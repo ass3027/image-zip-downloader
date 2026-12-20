@@ -79,6 +79,12 @@ class FakeFileStore(private val cacheDir: File) : FileStore {
     override fun childFolderUri(treeUri: Uri, documentId: String): Uri =
         Uri.parse("$treeUri/document/$documentId")
 
+    override fun firstImage(folderUri: Uri): Uri? =
+        listImages(folderUri).firstOrNull()
+            ?: listSubfolders(folderUri).firstOrNull()?.let {
+                listImages(childFolderUri(folderUri, it.documentId)).firstOrNull()
+            }
+
     override fun deleteFile(file: File) {
         file.delete()
     }

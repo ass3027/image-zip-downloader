@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -372,6 +373,36 @@ class MainScreenTest {
         composeRule.onNodeWithText("< Up").performClick()
         waitForText("Series")
         composeRule.onNodeWithText("< Up").assertDoesNotExist()
+    }
+
+    @Test
+    fun viewerTab_showsFirstImageThumbnail_onlyForFoldersWithImages() {
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        fileStore.subfolders = listOf(
+            FileOperations.FolderEntry("result", "Result", 2L),
+            FileOperations.FolderEntry("series", "Series", 1L),
+            FileOperations.FolderEntry("empty", "Empty", 0L)
+        )
+        fileStore.imagesByFolder["content://fake/tree/output/document/result"] =
+            fakeImages("1.png", "2.png")
+        // No images of its own: the thumbnail comes from its first subfolder.
+        fileStore.subfoldersByFolder["content://fake/tree/output/document/series"] =
+            listOf(FileOperations.FolderEntry("ch1", "Chapter 1", 1L))
+        fileStore.imagesByFolder["content://fake/tree/output/document/series/document/ch1"] =
+            fakeImages("1.png")
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("뷰어").performClick()
+        waitForText("Result")
+
+        listOf("result", "series").forEach { id ->
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag(ViewerBrowserTags.folderThumbnailImage(id), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        composeRule.onNodeWithTag(ViewerBrowserTags.folderThumbnail("empty"), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(ViewerBrowserTags.folderThumbnailImage("empty"), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
