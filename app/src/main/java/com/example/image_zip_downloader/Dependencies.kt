@@ -41,6 +41,8 @@ interface FileStore {
     fun listImages(folderUri: Uri): List<Uri>
     fun childFolderUri(treeUri: Uri, documentId: String): Uri
     fun deleteFile(file: File)
+    /** Deletes a folder and its contents; one that is already gone counts as deleted. */
+    fun deleteFolder(folderUri: Uri)
 }
 
 /**
@@ -74,4 +76,6 @@ class SafFileStore(context: Context) : FileStore {
         FileOperations.childFolderUri(treeUri, documentId)
 
     override fun deleteFile(file: File) = FileOperations.deleteFile(file)
+
+    override fun deleteFolder(folderUri: Uri) = FileOperations.deleteDocument(appContext, folderUri)
 }

@@ -1,6 +1,7 @@
 package com.example.image_zip_downloader
 
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -288,6 +289,54 @@ class MainViewModel(
                 isLoadingViewer = false
             }
         }
+    }
+
+    /** Deletes a job's result folder and its history entry. */
+    fun deleteJob(job: Job) {
+        viewModelScope.launch {
+            errorMessage = null
+            try {
+                withContext(ioDispatcher) { fileStore.deleteFolder(Uri.parse(job.outputPath)) }
+                jobRepository.deleteJob(job.jobId)
+                jobs = jobRepository.getJobs()
+                if (lastCompletedJob?.jobId == job.jobId) lastCompletedJob = null
+            } catch (e: Exception) {
+                errorMessage = "Failed to delete: ${e.message}"
+            }
+        }
+    }
+
+    /**
+     * Deletes a folder listed in the viewer tab with everything in it, along with the
+     * history entries whose result is that folder.
+     */
+    fun deleteBrowseFolder(entry: FileOperations.FolderEntry) {
+        val (rootUri, _) = viewerRoot ?: return
+        val uri = fileStore.childFolderUri(rootUri, entry.documentId)
+        viewModelScope.launch {
+            browseError = null
+            try {
+                withContext(ioDispatcher) { fileStore.deleteFolder(uri) }
+                jobRepository.deleteJobsWithOutput { isSameDocument(it, uri) }
+                jobs = jobRepository.getJobs()
+                if (lastCompletedJob?.let { isSameDocument(it.outputPath, uri) } == true) {
+                    lastCompletedJob = null
+                }
+                browseFolders = browseFolders.filterNot { it.documentId == entry.documentId }
+            } catch (e: Exception) {
+                browseError = "Failed to delete: ${e.message}"
+            }
+        }
+    }
+
+    /** Whether [path] points at the same document as [uri], even through a different tree. */
+    private fun isSameDocument(path: String, uri: Uri): Boolean {
+        if (path == uri.toString()) return true
+        val other = Uri.parse(path)
+        if (other.authority != uri.authority) return false
+        val a = runCatching { DocumentsContract.getDocumentId(other) }.getOrNull()
+        val b = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+        return a != null && a == b
     }
 
     fun closeViewer() {

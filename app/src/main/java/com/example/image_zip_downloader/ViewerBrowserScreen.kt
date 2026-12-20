@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +57,8 @@ fun ViewerBrowserRoute(viewModel: MainViewModel, modifier: Modifier = Modifier) 
         uri?.let {
             context.contentResolver.takePersistableUriPermission(
                 it,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                // Write access lets the browser delete folders.
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
             val name = DocumentsContract.getTreeDocumentId(it).substringAfterLast(":")
             viewModel.setViewerRoot(it, name.ifEmpty { "Storage" })
@@ -86,6 +88,7 @@ fun ViewerBrowserRoute(viewModel: MainViewModel, modifier: Modifier = Modifier) 
         onRefresh = viewModel::loadBrowse,
         onOpenFolder = viewModel::openBrowseFolder,
         onViewImages = viewModel::viewBrowseImages,
+        onDeleteFolder = viewModel::deleteBrowseFolder,
         modifier = modifier
     )
 }
@@ -116,12 +119,27 @@ fun ViewerBrowserScreen(
     onRefresh: () -> Unit,
     onOpenFolder: (FileOperations.FolderEntry) -> Unit,
     onViewImages: () -> Unit,
+    onDeleteFolder: (FileOperations.FolderEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = state.path.isNotEmpty()) { onUp() }
 
     var query by rememberSaveable { mutableStateOf("") }
     var sortByDate by rememberSaveable { mutableStateOf(true) }
+    var pendingDelete by remember { mutableStateOf<FileOperations.FolderEntry?>(null) }
+
+    pendingDelete?.let { folder ->
+        ConfirmDeleteDialog(
+            title = "Delete folder?",
+            message = "\"${folder.name}\" and everything in it will be deleted from the device, " +
+                "along with its job history entry. This can't be undone.",
+            onConfirm = {
+                pendingDelete = null
+                onDeleteFolder(folder)
+            },
+            onDismiss = { pendingDelete = null }
+        )
+    }
     val visibleFolders = remember(state.folders, sortByDate, query) {
         val filtered = if (query.isBlank()) {
             state.folders
@@ -256,25 +274,31 @@ fun ViewerBrowserScreen(
                 val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(visibleFolders, key = { it.documentId }) { folder ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !state.isLoading) { onOpenFolder(folder) }
-                                .padding(vertical = 10.dp, horizontal = 4.dp)
-                                .testTag(ViewerBrowserTags.folderRow(folder.documentId))
+                        SwipeToRevealDelete(
+                            onDelete = { pendingDelete = folder },
+                            deleteTag = ViewerBrowserTags.deleteFolder(folder.documentId)
                         ) {
-                            Text(
-                                folder.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (folder.lastModified > 0) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .clickable(enabled = !state.isLoading) { onOpenFolder(folder) }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                                    .testTag(ViewerBrowserTags.folderRow(folder.documentId))
+                            ) {
                                 Text(
-                                    dateFormat.format(Date(folder.lastModified)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    folder.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (folder.lastModified > 0) {
+                                    Text(
+                                        dateFormat.format(Date(folder.lastModified)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider()
@@ -290,4 +314,5 @@ object ViewerBrowserTags {
     const val SEARCH = "viewer_browser_search"
     const val LOADING = "viewer_browser_loading"
     fun folderRow(documentId: String) = "viewer_folder_row_$documentId"
+    fun deleteFolder(documentId: String) = "viewer_folder_delete_$documentId"
 }

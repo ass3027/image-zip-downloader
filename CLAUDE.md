@@ -81,6 +81,8 @@ app/src/main/java/com/example/image_zip_downloader/
 - Completed jobs should be listed in the UI; tapping a job opens its result in the in-app viewer (`ImageViewerScreen.kt`), and its "Folder" button opens the output directory in the system file manager
   - The viewer sorts files by name ascending (natural order: `2.png` before `10.png`) and reads right-to-left: tap the left half or swipe right for the next page, tap the right half or swipe left for the previous page
   - A "View Result" button appears after a translation finishes
+- Swiping a job or a viewer-tab folder left reveals a "Delete" button (`SwipeToReveal.kt`); a confirmation dialog then deletes the result folder through SAF together with its job history entry
+  - The viewer-tab folder picker takes write permission so folders outside the output directory can be deleted too
 - Saved credentials log in automatically on launch
 
 ## Build

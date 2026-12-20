@@ -82,6 +82,14 @@ class FakeFileStore(private val cacheDir: File) : FileStore {
     override fun deleteFile(file: File) {
         file.delete()
     }
+
+    val deletedFolders = mutableListOf<String>()
+    var deleteFolderError: Exception? = null
+
+    override fun deleteFolder(folderUri: Uri) {
+        deleteFolderError?.let { throw it }
+        deletedFolders.add(folderUri.toString())
+    }
 }
 
 class FakeNotifier : TranslationNotifier {

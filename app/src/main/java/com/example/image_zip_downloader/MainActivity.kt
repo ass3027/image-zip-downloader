@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -40,14 +41,20 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.image_zip_downloader.model.Job
 import com.example.image_zip_downloader.ui.theme.ImagezipdownloaderTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -311,36 +318,57 @@ fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
         Text("Job History", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(8.dp))
 
+        var pendingDelete by remember { mutableStateOf<Job?>(null) }
+        pendingDelete?.let { job ->
+            ConfirmDeleteDialog(
+                title = "Delete job?",
+                message = "The history entry and the translated result \"${job.folderName}\" " +
+                    "will be deleted from the device. This can't be undone.",
+                onConfirm = {
+                    pendingDelete = null
+                    viewModel.deleteJob(job)
+                },
+                onDismiss = { pendingDelete = null }
+            )
+        }
+
         if (viewModel.jobs.isEmpty()) {
             Text("No jobs yet", style = MaterialTheme.typography.bodyMedium)
         } else {
             LazyColumn {
-                items(viewModel.jobs) { job ->
-                    Card(
+                items(viewModel.jobs, key = { it.jobId }) { job ->
+                    SwipeToRevealDelete(
+                        onDelete = { pendingDelete = job },
+                        deleteTag = JobHistoryTags.delete(job.jobId),
                         modifier = Modifier
-                            .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clickable { viewModel.openViewer(job) }
+                            .clip(CardDefaults.shape)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(start = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.openViewer(job) }
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 12.dp)
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(job.folderName, style = MaterialTheme.typography.bodyLarge)
-                                val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                                    .format(Date(job.createdAt))
-                                Text(
-                                    "$dateStr  |  ${job.status}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            TextButton(onClick = { openInFileManager(context, job.outputPath) }) {
-                                Text("Folder")
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 12.dp)
+                                ) {
+                                    Text(job.folderName, style = MaterialTheme.typography.bodyLarge)
+                                    val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                                        .format(Date(job.createdAt))
+                                    Text(
+                                        "$dateStr  |  ${job.status}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                TextButton(onClick = { openInFileManager(context, job.outputPath) }) {
+                                    Text("Folder")
+                                }
                             }
                         }
                     }
@@ -348,6 +376,11 @@ fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** Test tags for the job history list. */
+object JobHistoryTags {
+    fun delete(jobId: String) = "job_delete_$jobId"
 }
 
 private fun openInFileManager(context: android.content.Context, outputPath: String) {

@@ -2,6 +2,7 @@ package com.example.image_zip_downloader
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
@@ -12,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.image_zip_downloader.model.Job
@@ -170,6 +174,99 @@ class MainScreenTest {
         composeRule.onNodeWithText("Empty Chapter").performClick()
 
         waitForText("No images found")
+    }
+
+    // ---- deleting ----
+
+    private fun swipeLeft(text: String) =
+        composeRule.onNodeWithText(text).performTouchInput { swipeLeft() }
+
+    @Test
+    fun jobHistory_swipeDeleteAndConfirm_removesJobAndResult() {
+        jobRepository.saveJob(Job("job-1", "Keep", "completed", "content://fake/output/keep", 1L))
+        jobRepository.saveJob(Job("job-2", "Remove", "completed", "content://fake/output/remove", 2L))
+        launchLoggedIn()
+
+        swipeLeft("Remove")
+        composeRule.onNodeWithTag(JobHistoryTags.delete("job-2")).performClick()
+        composeRule.onNodeWithText("Delete job?").assertIsDisplayed()
+        composeRule.onNodeWithTag(ConfirmDeleteTags.CONFIRM).performClick()
+
+        composeRule.waitUntil(5_000) { jobRepository.getJobs().size == 1 }
+        composeRule.onNodeWithText("Remove").assertDoesNotExist()
+        composeRule.onNodeWithText("Keep").assertIsDisplayed()
+        assertEquals(listOf("content://fake/output/remove"), fileStore.deletedFolders)
+    }
+
+    @Test
+    fun jobHistory_deleteCancelled_keepsEverything() {
+        jobRepository.saveJob(Job("job-1", "Keep", "completed", "content://fake/output/keep", 1L))
+        launchLoggedIn()
+
+        swipeLeft("Keep")
+        composeRule.onNodeWithTag(JobHistoryTags.delete("job-1")).performClick()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        composeRule.onNodeWithText("Delete job?").assertDoesNotExist()
+        composeRule.onNodeWithText("Keep").assertIsDisplayed()
+        assertEquals(1, jobRepository.getJobs().size)
+        assertEquals(emptyList<String>(), fileStore.deletedFolders)
+    }
+
+    @Test
+    fun jobHistory_shortSwipe_doesNotRevealDelete() {
+        jobRepository.saveJob(Job("job-1", "Keep", "completed", "content://fake/output/keep", 1L))
+        launchLoggedIn()
+
+        composeRule.onNodeWithText("Keep").performTouchInput {
+            swipe(center, center - Offset(20f, 0f))
+        }
+
+        composeRule.onNodeWithTag(JobHistoryTags.delete("job-1")).assertDoesNotExist()
+    }
+
+    @Test
+    fun viewerTab_swipeDelete_removesFolderAndItsJob() {
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        jobRepository.saveJob(
+            Job("job-1", "Old Result", "completed", "content://fake/tree/output/document/old", 1L)
+        )
+        fileStore.subfolders = listOf(
+            FileOperations.FolderEntry("old", "Old Result", 1L),
+            FileOperations.FolderEntry("new", "New Result", 2L)
+        )
+        launchLoggedIn()
+        composeRule.onNodeWithText("뷰어").performClick()
+        waitForText("Old Result")
+
+        swipeLeft("Old Result")
+        composeRule.onNodeWithTag(ViewerBrowserTags.deleteFolder("old")).performClick()
+        composeRule.onNodeWithText("Delete folder?").assertIsDisplayed()
+        composeRule.onNodeWithTag(ConfirmDeleteTags.CONFIRM).performClick()
+
+        composeRule.waitUntil(5_000) { fileStore.deletedFolders.isNotEmpty() }
+        assertEquals(listOf("content://fake/tree/output/document/old"), fileStore.deletedFolders)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Old Result").assertDoesNotExist()
+        composeRule.onNodeWithText("New Result").assertIsDisplayed()
+        assertEquals(emptyList<Job>(), jobRepository.getJobs())
+    }
+
+    @Test
+    fun viewerTab_deleteFailure_showsErrorAndKeepsFolder() {
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        fileStore.subfolders = listOf(FileOperations.FolderEntry("old", "Old Result", 1L))
+        fileStore.deleteFolderError = SecurityException("no write permission")
+        launchLoggedIn()
+        composeRule.onNodeWithText("뷰어").performClick()
+        waitForText("Old Result")
+
+        swipeLeft("Old Result")
+        composeRule.onNodeWithTag(ViewerBrowserTags.deleteFolder("old")).performClick()
+        composeRule.onNodeWithTag(ConfirmDeleteTags.CONFIRM).performClick()
+
+        waitForText("Failed to delete: no write permission")
+        composeRule.onNodeWithText("Old Result").assertIsDisplayed()
     }
 
     // ---- translation run ----

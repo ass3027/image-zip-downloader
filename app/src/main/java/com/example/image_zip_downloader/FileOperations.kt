@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -199,5 +201,18 @@ object FileOperations {
 
     fun deleteFile(file: File) {
         file.delete()
+    }
+
+    /**
+     * Deletes a folder (with everything in it) through SAF. A folder that is already
+     * gone counts as deleted; any other failure, such as a missing write permission, throws.
+     */
+    fun deleteDocument(context: Context, documentUri: Uri) {
+        val deleted = try {
+            DocumentsContract.deleteDocument(context.contentResolver, documentUri)
+        } catch (_: FileNotFoundException) {
+            true
+        }
+        if (!deleted) throw IOException("Could not delete $documentUri")
     }
 }
