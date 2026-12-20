@@ -4,14 +4,19 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -103,6 +108,48 @@ class ImageViewerScreenTest {
 
         composeRule.onNodeWithTag(ImageViewerTags.PAGER).performTouchInput { swipeLeft() }
         assertPage(1)
+    }
+
+    @Test
+    fun slider_followsPageTurns() {
+        showPages()
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_SLIDER)
+            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..2f, steps = 1))
+
+        tapLeftHalf()
+        assertPage(2)
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_SLIDER)
+            .assertRangeInfoEquals(ProgressBarRangeInfo(1f, 0f..2f, steps = 1))
+    }
+
+    @Test
+    fun slider_setProgress_jumpsToPage() {
+        showPages()
+
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_SLIDER)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        assertPage(3)
+    }
+
+    @Test
+    fun slider_dragToLeftEnd_goesToLastPage_andRightEnd_goesToFirst() {
+        showPages()
+
+        // Right-to-left: the last page sits at the left end of the slider.
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_SLIDER)
+            .performTouchInput { swipe(Offset(width - 1f, centerY), Offset(1f, centerY)) }
+        assertPage(3)
+
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_SLIDER)
+            .performTouchInput { swipe(Offset(1f, centerY), Offset(width - 1f, centerY)) }
+        assertPage(1)
+    }
+
+    @Test
+    fun singlePage_hidesSlider() {
+        show(ImageViewerState(title = "Chapter 1", images = images.take(1)))
+
+        composeRule.onNodeWithTag(ImageViewerTags.PAGE_SLIDER).assertDoesNotExist()
     }
 
     @Test
