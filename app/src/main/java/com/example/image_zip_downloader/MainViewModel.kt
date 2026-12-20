@@ -39,6 +39,9 @@ class MainViewModel(
     var email by mutableStateOf("")
     var password by mutableStateOf("")
     var isLoggedIn by mutableStateOf(false)
+    /** Login screen, shown only when a translation is started without a session. */
+    var showLogin by mutableStateOf(false)
+    private var translateAfterLogin = false
 
     var selectedFolderUri by mutableStateOf<Uri?>(null)
     var selectedFolderName by mutableStateOf("")
@@ -120,7 +123,7 @@ class MainViewModel(
         if (savedEmail.isNotBlank() && savedPassword.isNotBlank()) {
             email = savedEmail
             password = savedPassword
-            login()
+            login(silent = true)
         }
     }
 
@@ -382,11 +385,16 @@ class MainViewModel(
         if (viewerRootOverride == null) browseStack = emptyList()
     }
 
-    fun login() {
+    /**
+     * Logs in with [email] and [password]. A [silent] login (saved credentials on launch)
+     * reports no error: the login screen comes up later when a translation needs it.
+     */
+    fun login(silent: Boolean = false) {
         viewModelScope.launch {
             isProcessing = true
             errorMessage = null
             currentStatus = "Logging in..."
+            var success = false
             try {
                 val currentEmail = email
                 val currentPassword = password
@@ -394,15 +402,40 @@ class MainViewModel(
                     apiService.login(currentEmail, currentPassword)
                 }
                 isLoggedIn = true
-                currentStatus = ""
+                success = true
                 userPrefs.saveCredentials(currentEmail, currentPassword)
             } catch (e: Exception) {
-                errorMessage = "Login failed: ${e.message}"
-                currentStatus = ""
+                if (!silent) errorMessage = "Login failed: ${e.message}"
             } finally {
+                currentStatus = ""
                 isProcessing = false
             }
+            if (success) {
+                showLogin = false
+                if (translateAfterLogin) {
+                    translateAfterLogin = false
+                    startTranslation()
+                }
+            }
         }
+    }
+
+    /** "Start Translation": runs it, or asks to log in first and then runs it. */
+    fun requestTranslation() {
+        if (isLoggedIn) {
+            startTranslation()
+        } else {
+            translateAfterLogin = true
+            errorMessage = null
+            showLogin = true
+        }
+    }
+
+    /** Closes the login screen without logging in; the pending translation is dropped. */
+    fun dismissLogin() {
+        showLogin = false
+        translateAfterLogin = false
+        errorMessage = null
     }
 
     fun startTranslation() {

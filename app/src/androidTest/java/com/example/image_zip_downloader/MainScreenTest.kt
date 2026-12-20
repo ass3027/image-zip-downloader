@@ -1,6 +1,7 @@
 package com.example.image_zip_downloader
 
 import android.content.Context
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -71,6 +72,7 @@ class MainScreenTest {
     private fun launchLoggedIn() {
         prefs.saveCredentials("saved@example.com", "secret")
         launch()
+        composeRule.waitUntil(5_000) { viewModel.isLoggedIn && !viewModel.isProcessing }
         waitForText("Start Translation")
     }
 
@@ -84,16 +86,13 @@ class MainScreenTest {
     // ---- login ----
 
     @Test
-    fun noSavedCredentials_loginShowsTranslationScreen() {
+    fun noSavedCredentials_startsOnTranslationScreenWithoutLogin() {
         launch()
 
-        composeRule.onNodeWithText("Login").assertIsDisplayed()
-        composeRule.onNodeWithText("Email").performTextInput("me@example.com")
-        composeRule.onNodeWithText("Password").performTextInput("pw")
-        composeRule.onNodeWithText("Login").performClick()
-
         waitForText("Start Translation")
-        assertEquals(listOf("me@example.com" to "pw"), api.logins)
+        composeRule.onNodeWithText("Login").assertDoesNotExist()
+        composeRule.onNodeWithText("뷰어").assertIsDisplayed()
+        assertEquals(emptyList<Pair<String, String>>(), api.logins)
     }
 
     @Test
@@ -101,16 +100,61 @@ class MainScreenTest {
         launchLoggedIn()
 
         assertEquals(listOf("saved@example.com" to "secret"), api.logins)
+        composeRule.onNodeWithText("Login").assertDoesNotExist()
     }
 
     @Test
-    fun loginFailure_staysOnLoginWithError() {
+    fun startWithoutLogin_asksToLogIn_thenTranslates() {
+        prefs.saveSourceFolder("content://fake/tree/parent/document/ch5", "Chapter 5")
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        launch()
+        waitForText("Start Translation")
+
+        composeRule.onNodeWithText("Start Translation").performClick()
+
+        composeRule.onNodeWithText("Login").assertIsDisplayed()
+        composeRule.onNodeWithText("뷰어").assertDoesNotExist()
+        composeRule.onNodeWithText("Email").performTextInput("me@example.com")
+        composeRule.onNodeWithText("Password").performTextInput("pw")
+        composeRule.onNodeWithText("Login").performClick()
+
+        waitForText("Done!")
+        assertEquals(listOf("me@example.com" to "pw"), api.logins)
+        assertEquals(listOf("job-1"), jobRepository.getJobs().map { it.jobId })
+    }
+
+    @Test
+    fun loginCancel_returnsWithoutTranslating() {
+        prefs.saveSourceFolder("content://fake/tree/parent/document/ch5", "Chapter 5")
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
+        launch()
+        waitForText("Start Translation")
+
+        composeRule.onNodeWithText("Start Translation").performClick()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        composeRule.onNodeWithText("Start Translation").assertIsDisplayed()
+        composeRule.onNodeWithText("Login").assertDoesNotExist()
+        assertEquals(emptyList<Uri>(), fileStore.zippedFolders)
+    }
+
+    @Test
+    fun savedCredentialsFailing_staySilent_untilTranslationAsksToLogIn() {
         api.loginError = IllegalStateException("bad password")
         prefs.saveCredentials("saved@example.com", "wrong")
+        prefs.saveSourceFolder("content://fake/tree/parent/document/ch5", "Chapter 5")
+        prefs.saveOutputDir("content://fake/tree/output", "Pictures")
         launch()
+
+        composeRule.waitUntil(5_000) { api.logins.isNotEmpty() && !viewModel.isProcessing }
+        composeRule.onNodeWithText("Login failed: bad password").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Start Translation").performClick()
+        composeRule.onNodeWithText("Login").performClick()
 
         waitForText("Login failed: bad password")
         composeRule.onNodeWithText("Login").assertIsDisplayed()
+        assertEquals(emptyList<Uri>(), fileStore.zippedFolders)
     }
 
     // ---- folder picker ----

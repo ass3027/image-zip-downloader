@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -82,8 +83,8 @@ fun MainScreen(
     modifier: Modifier = Modifier,
     viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
 ) {
-    // The bottom bar is hidden on the full-screen sub-screens (image viewer, folder picker)
-    val showBottomBar = viewModel.isLoggedIn && !viewModel.showViewer && !viewModel.showFolderPicker
+    // The bottom bar is hidden on the full-screen sub-screens (login, image viewer, folder picker)
+    val showBottomBar = !viewModel.showLogin && !viewModel.showViewer && !viewModel.showFolderPicker
     Scaffold(
         modifier = modifier,
         bottomBar = {
@@ -96,7 +97,7 @@ fun MainScreen(
         }
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
-        if (!viewModel.isLoggedIn) {
+        if (viewModel.showLogin) {
             LoginScreen(viewModel = viewModel, modifier = contentModifier)
         } else if (viewModel.showViewer) {
             ImageViewerRoute(viewModel = viewModel, modifier = contentModifier)
@@ -129,6 +130,7 @@ fun MainNavigationBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
 
 @Composable
 fun LoginScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
+    BackHandler { viewModel.dismissLogin() }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -174,6 +176,10 @@ fun LoginScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                 Text("Login")
             }
         }
+        TextButton(
+            onClick = { viewModel.dismissLogin() },
+            enabled = !viewModel.isProcessing
+        ) { Text("Cancel") }
 
         viewModel.errorMessage?.let { error ->
             Spacer(modifier = Modifier.height(12.dp))
@@ -267,7 +273,7 @@ fun TranslationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
 
         // Start button
         Button(
-            onClick = { viewModel.startTranslation() },
+            onClick = { viewModel.requestTranslation() },
             enabled = !viewModel.isProcessing
                     && viewModel.selectedFolderUri != null
                     && viewModel.outputDirUri != null,
