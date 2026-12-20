@@ -78,6 +78,7 @@ app/src/main/java/com/example/image_zip_downloader/
 - A bottom navigation bar switches between "번역" (translation screen) and "뷰어" (viewer tab); it is hidden on the full-screen image viewer and folder picker
   - The viewer tab browses the translation output directory by default (newest first, search, nested folders with "< Up"); "Change" picks another folder for the session, "Output" returns to the output directory
   - Tapping a folder of images with no subfolders opens it in the image viewer; otherwise the tab steps into it
+  - Each folder row shows a thumbnail on the left: the folder's first image by name (or its first subfolder's, up to 2 levels down). It is looked up only for visible rows, cached per folder in `MainViewModel` (cleared by "Refresh"), limited to 4 lookups at a time, and decoded by Coil downsampled to the thumbnail size
 - Completed jobs should be listed in the UI; tapping a job opens its result in the in-app viewer (`ImageViewerScreen.kt`), and its "Folder" button opens the output directory in the system file manager
   - The viewer sorts files by name ascending (natural order: `2.png` before `10.png`) and reads right-to-left: tap the left half or swipe right for the next page, tap the right half or swipe left for the previous page
   - A "View Result" button appears after a translation finishes

@@ -39,6 +39,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,9 +95,10 @@ fun ViewerBrowserRoute(viewModel: MainViewModel, modifier: Modifier = Modifier) 
         onUp = { viewModel.browseUp() },
         onChooseRoot = { rootPicker.launch(pickerStart) },
         onResetRoot = viewModel::resetViewerRoot,
-        onRefresh = viewModel::loadBrowse,
+        onRefresh = viewModel::refreshBrowse,
         onOpenFolder = viewModel::openBrowseFolder,
         onViewImages = viewModel::viewBrowseImages,
+        loadThumbnail = viewModel::folderThumbnail,
         modifier = modifier
     )
 }
@@ -116,7 +129,9 @@ fun ViewerBrowserScreen(
     onRefresh: () -> Unit,
     onOpenFolder: (FileOperations.FolderEntry) -> Unit,
     onViewImages: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** First image of a folder for its row thumbnail; called only for visible rows. */
+    loadThumbnail: suspend (FileOperations.FolderEntry) -> Uri? = { null }
 ) {
     BackHandler(enabled = state.path.isNotEmpty()) { onUp() }
 
@@ -256,25 +271,30 @@ fun ViewerBrowserScreen(
                 val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(visibleFolders, key = { it.documentId }) { folder ->
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = !state.isLoading) { onOpenFolder(folder) }
-                                .padding(vertical = 10.dp, horizontal = 4.dp)
-                                .testTag(ViewerBrowserTags.folderRow(folder.documentId))
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                                .testTag(ViewerBrowserTags.folderRow(folder.documentId)),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                folder.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (folder.lastModified > 0) {
+                            FolderThumbnail(folder, loadThumbnail)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    dateFormat.format(Date(folder.lastModified)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    folder.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (folder.lastModified > 0) {
+                                    Text(
+                                        dateFormat.format(Date(folder.lastModified)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider()
@@ -285,9 +305,62 @@ fun ViewerBrowserScreen(
     }
 }
 
+private val THUMBNAIL_WIDTH = 48.dp
+private val THUMBNAIL_HEIGHT = 64.dp
+
+/**
+ * Folder row thumbnail: the folder's first image, looked up only once the row is
+ * composed (LazyColumn composes visible rows only) and decoded downsampled to the
+ * thumbnail's pixel size, so large pages never load at full resolution.
+ */
+@Composable
+private fun FolderThumbnail(
+    folder: FileOperations.FolderEntry,
+    loadThumbnail: suspend (FileOperations.FolderEntry) -> Uri?
+) {
+    val uri by produceState<Uri?>(initialValue = null, folder.documentId) {
+        value = loadThumbnail(folder)
+    }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val widthPx = with(density) { THUMBNAIL_WIDTH.roundToPx() }
+    val heightPx = with(density) { THUMBNAIL_HEIGHT.roundToPx() }
+    Box(
+        modifier = Modifier
+            .size(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .testTag(ViewerBrowserTags.folderThumbnail(folder.documentId))
+    ) {
+        uri?.let { imageUri ->
+            val request = remember(imageUri, widthPx, heightPx) {
+                ImageRequest.Builder(context)
+                    .data(imageUri)
+                    .size(widthPx, heightPx)
+                    .scale(Scale.FILL)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .crossfade(true)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(ViewerBrowserTags.folderThumbnailImage(folder.documentId))
+            )
+        }
+    }
+}
+
 /** Test tags for [ViewerBrowserScreen] UI tests. */
 object ViewerBrowserTags {
     const val SEARCH = "viewer_browser_search"
     const val LOADING = "viewer_browser_loading"
     fun folderRow(documentId: String) = "viewer_folder_row_$documentId"
+    fun folderThumbnail(documentId: String) = "viewer_folder_thumb_$documentId"
+    fun folderThumbnailImage(documentId: String) = "viewer_folder_thumb_image_$documentId"
 }

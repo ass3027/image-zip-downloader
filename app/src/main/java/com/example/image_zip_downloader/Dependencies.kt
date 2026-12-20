@@ -40,6 +40,8 @@ interface FileStore {
     fun listSubfolders(treeUri: Uri): List<FileOperations.FolderEntry>
     fun listImages(folderUri: Uri): List<Uri>
     fun childFolderUri(treeUri: Uri, documentId: String): Uri
+    /** First image of a folder (or of its first subfolder), for a thumbnail. */
+    fun firstImage(folderUri: Uri): Uri?
     fun deleteFile(file: File)
 }
 
@@ -72,6 +74,9 @@ class SafFileStore(context: Context) : FileStore {
 
     override fun childFolderUri(treeUri: Uri, documentId: String): Uri =
         FileOperations.childFolderUri(treeUri, documentId)
+
+    override fun firstImage(folderUri: Uri): Uri? =
+        FileOperations.firstImage(appContext, folderUri)
 
     override fun deleteFile(file: File) = FileOperations.deleteFile(file)
 }

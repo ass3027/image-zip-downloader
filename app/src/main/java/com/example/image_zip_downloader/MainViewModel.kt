@@ -15,6 +15,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -80,6 +82,11 @@ class MainViewModel(
     var isLoadingBrowse by mutableStateOf(false)
     var browseError by mutableStateOf<String?>(null)
     private var browseJob: kotlinx.coroutines.Job? = null
+
+    // Folder thumbnails: first-image lookups are cached per document ID (Uri.EMPTY
+    // marks a folder without images) and run a few at a time on the IO dispatcher.
+    private val thumbnailCache = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+    private val thumbnailLimiter = Semaphore(4)
 
     /** Root of the viewer tab: the chosen folder, otherwise the translation output directory. */
     val viewerRoot: Pair<Uri, String>?
@@ -189,6 +196,12 @@ class MainViewModel(
     }
 
     /** Lists the subfolders and images of [browseCurrent]. */
+    /** Reloads the browse folder and forgets cached thumbnails. */
+    fun refreshBrowse() {
+        thumbnailCache.clear()
+        loadBrowse()
+    }
+
     fun loadBrowse() {
         val (folderUri, _) = browseCurrent ?: run {
             browseFolders = emptyList()
@@ -244,6 +257,24 @@ class MainViewModel(
                 isLoadingBrowse = false
             }
         }
+    }
+
+    /**
+     * URI of the first image of a browse-list folder, for its thumbnail, or null when it
+     * has none. Called lazily from the visible list rows; results are cached.
+     */
+    suspend fun folderThumbnail(entry: FileOperations.FolderEntry): Uri? {
+        thumbnailCache[entry.documentId]?.let { return it.takeIf { it != Uri.EMPTY } }
+        val (rootUri, _) = viewerRoot ?: return null
+        val uri = thumbnailLimiter.withPermit {
+            withContext(ioDispatcher) {
+                runCatching {
+                    fileStore.firstImage(fileStore.childFolderUri(rootUri, entry.documentId))
+                }.getOrNull()
+            }
+        }
+        thumbnailCache[entry.documentId] = uri ?: Uri.EMPTY
+        return uri
     }
 
     /** Leaves the current browse folder; returns false when already at the root. */

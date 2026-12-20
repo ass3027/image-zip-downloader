@@ -125,6 +125,47 @@ object FileOperations {
     }
 
     /** URI of a subfolder inside [treeUri], covered by the tree's persisted permission. */
+    /**
+     * First image of a folder in name order, for its thumbnail. Reads only names and
+     * MIME types (one query per level). A folder with no images of its own falls back
+     * to its first subfolder, up to [maxDepth] levels down.
+     */
+    fun firstImage(context: Context, folderUri: Uri, maxDepth: Int = 2): Uri? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            folderUri,
+            folderDocumentId(folderUri)
+        )
+        var image: Pair<String, String>? = null
+        var folder: Pair<String, String>? = null
+        context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            ),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val entry = c.getString(0) to (c.getString(1) ?: "")
+                val mimeType = c.getString(2) ?: ""
+                if (mimeType.startsWith("image/")) {
+                    if (image == null || NaturalOrderComparator.compare(entry.second, image!!.second) < 0) {
+                        image = entry
+                    }
+                } else if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    if (folder == null || NaturalOrderComparator.compare(entry.second, folder!!.second) < 0) {
+                        folder = entry
+                    }
+                }
+            }
+        }
+        image?.let { return DocumentsContract.buildDocumentUriUsingTree(folderUri, it.first) }
+        val sub = folder ?: return null
+        if (maxDepth <= 0) return null
+        return firstImage(context, childFolderUri(folderUri, sub.first), maxDepth - 1)
+    }
+
     fun childFolderUri(treeUri: Uri, documentId: String): Uri =
         DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
 
