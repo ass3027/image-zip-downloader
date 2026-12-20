@@ -67,6 +67,11 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // Window/transition animations make every test wait seconds for the
+        // activity to stop on emulators.
+        animationsDisabled = true
+    }
 }
 
 dependencies {
